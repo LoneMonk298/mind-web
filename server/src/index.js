@@ -3,6 +3,7 @@ import { env, REPO_ROOT } from './env.js';
 import { q, tx, pool } from './db.js';
 import { registerObjectRoutes, logChange } from './objects.js';
 import { registerAccountRoutes, consumeInvite, INVITE_MSG } from './account.js';
+import { registerShareRoutes } from './share.js';
 import {
   hashPassword,
   verifyPassword,
@@ -89,10 +90,12 @@ app.get('/api/meta', async () => ({ ok: true, version: VERSION, allowRegister: e
 /* ---------------- 账号 ---------------- */
 
 app.post('/api/auth/register', async (req, reply) => {
-  if (!env.allowRegister) {
-    return fail(reply, 403, 'register_disabled', '当前未开放注册，请先使用管理员账号');
-  }
   const body = req.body || {};
+  const inviteEarly = String(body.invite || '').trim();
+  /* 邀请码模式：即使没开公开注册，带有效邀请码也能注册（邀请码本身就是准入闸门） */
+  if (!env.allowRegister && !inviteEarly) {
+    return fail(reply, 403, 'register_disabled', '当前未开放公开注册：带上有效邀请码即可注册');
+  }
   const username = String(body.username || '').trim();
   const password = String(body.password || '');
   if (!/^[A-Za-z0-9_-]{3,32}$/.test(username)) {
@@ -301,6 +304,9 @@ registerObjectRoutes(app, { fail, requireUser });
 
 /* ---------------- 阶段3：账号体系 / 邀请码 / 导出 ---------------- */
 registerAccountRoutes(app, { fail, requireUser });
+
+/* ---------------- 阶段4：分享（只读链接） ---------------- */
+registerShareRoutes(app, { fail, requireUser });
 
 /* ---------------- 启动 ---------------- */
 

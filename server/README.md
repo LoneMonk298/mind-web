@@ -10,6 +10,9 @@ server/
 ├─ src/auth.js         scrypt 口令哈希、不透明会话 token、Cookie
 ├─ src/env.js          读 server/.env
 ├─ sql/schema.sql      三张表（users / sessions / docs）
+├─ sql/phase1.sql      笔迹 / 图片 / 增量同步（阶段1）
+├─ sql/phase3.sql      邮箱 / 最近登录 / 邀请码（阶段3）
+├─ sql/share.sql       分享只读链接表（阶段4，可重复执行）
 ├─ scripts/init-db.mjs 建库建表
 ├─ scripts/seed.mjs    把 25 章静态导图导入 MySQL
 └─ .env.example        配置模板
@@ -66,6 +69,9 @@ pnpm dev        # 5173，/api 已由 config.ts 的 vite proxy 转发到 8787
 | PUT | `/docs/:key` | `{content,baseRev,title?,kind?,force?}`；`baseRev` 不等于库里 `rev` → **409** 带 `serverRev` |
 | DELETE | `/docs/:key` | 软删除（`deleted=1`，`rev+1`） |
 | GET | `/health` | 探活 |
+| POST | `/share` | 生成只读分享链接（登录；`{noteKey,title,content}`） |
+| GET | `/share/:token` | 读取分享快照（免登录，只读） |
+| DELETE | `/share/:token` | 撤回自己的分享（登录） |
 
 约定：
 - `content` 是**字符串**（导图就是 `MindElixir.getData()` 的 JSON 文本），单篇上限 7MB。
@@ -91,7 +97,7 @@ pnpm dev        # 5173，/api 已由 config.ts 的 vite proxy 转发到 8787
 3. **建库**：宝塔 → 数据库 → 添加数据库 `lonemonk`（utf8mb4），记下账号密码。
 4. **装依赖**：终端 `cd /www/wwwroot/blog/server && npm install --omit=dev`。
 5. **写 .env**：`HOST=127.0.0.1`、`PORT=8787`、数据库四项、`BOOTSTRAP_PASSWORD`、`SEED_PASSWORD`、`COOKIE_SECURE=1`（上了 HTTPS 之后）。
-6. **建表导入**：`npm run db:init && npm run db:seed`。
+6. **建表导入**：`npm run db:init && npm run db:seed`。已有库升级只需补跑迁移：`sql/phase1.sql`、`sql/phase3.sql`、`sql/share.sql`（都可重复执行）。
 7. **托管进程**：宝塔 → Node 项目 → 添加，启动文件 `server/src/index.js`，端口 `8787`，运行方式 `PM2`，开机自启。
 8. **反代**：站点设置 → 配置文件，在 `server {}` 里加
    ```nginx

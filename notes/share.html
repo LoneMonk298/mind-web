@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>笔记分享 · LoneMonk</title>
+<script src="./vendor/mind-elixir.global.js"></script>
+<style>
+:root{--bg:#f6f7fb;--card:#ffffff;--text:#1f2937;--text2:#6b7280;--bd:#e6e8ef}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue","PingFang SC","Microsoft YaHei",sans-serif}
+header{position:fixed;inset:0 0 auto 0;height:52px;display:flex;align-items:center;gap:10px;
+  padding:0 14px;background:var(--card);border-bottom:1px solid var(--bd);z-index:5}
+header .t{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+header .tag{font-size:11.5px;color:var(--text2);border:1px solid var(--bd);border-radius:999px;padding:3px 9px;white-space:nowrap}
+#map{position:fixed;inset:52px 0 0 0}
+#msg{position:fixed;inset:52px 0 0 0;display:flex;align-items:center;justify-content:center;
+  color:var(--text2);font-size:14px;text-align:center;padding:24px;line-height:1.8}
+.hide{display:none!important}
+footer{position:fixed;left:0;right:0;bottom:0;text-align:center;font-size:11.5px;color:var(--text2);
+  padding:6px 0 10px;pointer-events:none;background:linear-gradient(transparent,rgba(246,247,251,.9))}
+</style>
+</head>
+<body>
+<header>
+  <div class="t" id="title">笔记分享</div>
+  <span class="tag">只读</span>
+</header>
+<div id="map" class="hide"></div>
+<div id="msg">正在打开分享…</div>
+<footer>由 LoneMonk 思维导图生成 · 只读分享</footer>
+<script>
+/* 与 notes/index.html 相同的 API 地址推断：本地开发直连，线上走同域 */
+var API_BASE = (function(){
+  try{ var q = new URLSearchParams(location.search).get('api'); if(q) return String(q).replace(/\/+$/,''); }catch(e){}
+  var h = String(location.hostname || '');
+  if(/^(localhost|127\.0\.0\.1|\[::1\])$/i.test(h)) return location.origin;
+  if(/^api\./i.test(h) || /^mind\./i.test(h)) return location.origin;
+  return 'https://api.lonemonk.xyz';
+})();
+
+function esc(s){
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+    return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c];
+  });
+}
+function absSrc(u){
+  u = String(u || '');
+  if(u.indexOf('/api/') === 0) return API_BASE + u;
+  return u;
+}
+/* 把节点的 Markdown 摘要（图 / 链接 / 粗体）变成可显示的 HTML，其余一律转义 */
+function topicHtml(raw){
+  var s = esc(raw);
+  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+=(\d+)x(\d+))?\)/g, function(all, alt, src, w, h){
+    var dim = (w && h) ? (' width="' + w + '" height="' + h + '"') : '';
+    return '<img src="' + absSrc(src) + '" alt="' + alt + '"' + dim + ' style="max-width:100%;height:auto;border-radius:6px">';
+  });
+  s = s.replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/)[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  s = s.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
+  s = s.replace(/\n/g, '<br>');
+  return s;
+}
+function prep(root){
+  (function walk(n){
+    if(!n) return;
+    var raw = String(n.topic || '');
+    var html = topicHtml(raw);
+    if(html !== esc(raw)) n.dangerouslySetInnerHTML = html; else delete n.dangerouslySetInnerHTML;
+    try{ delete n.parent; }catch(e){}
+    (n.children || []).forEach(walk);
+  })(root);
+}
+
+function fail(msg){
+  var el = document.getElementById('msg');
+  el.classList.remove('hide');
+  el.innerHTML = '<div>' + esc(msg) + '</div>';
+  document.getElementById('map').classList.add('hide');
+}
+
+(function(){
+  var token = '';
+  try{ token = String(new URLSearchParams(location.search).get('t') || ''); }catch(e){}
+  if(!/^[a-f0-9]{24}$/.test(token)){ fail('链接不完整：缺少分享令牌'); return; }
+
+  fetch(API_BASE + '/api/share/' + token, { cache: 'no-store' })
+    .then(function(r){
+      return r.text().then(function(txt){
+        var j = null;
+        try{ j = JSON.parse(txt); }catch(e){ j = null; }
+        return { ok: r.ok, status: r.status, j: j || {} };
+      });
+    })
+    .then(function(res){
+      if(!res.ok || !res.j || !res.j.content){
+        fail((res.j && res.j.message) || (res.status === 404 ? '这条分享已失效或被撤回' : ('打不开分享（HTTP ' + res.status + '）')));
+        return;
+      }
+      var snap = res.j.content;
+      var data = null;
+      try{ data = JSON.parse(snap); }catch(e){ fail('分享内容已损坏，打不开'); return; }
+      var root = data && data.nodeData;
+      if(!root){ fail('分享内容为空'); return; }
+      document.getElementById('title').textContent = res.j.title || '笔记分享';
+      document.title = (res.j.title || '笔记分享') + ' · 只读分享';
+      prep(root);
+      var el = document.getElementById('map');
+      el.classList.remove('hide');
+      document.getElementById('msg').classList.add('hide');
+      var m = new MindElixir({
+        el: '#map',
+        direction: (typeof data.direction === 'number' ? data.direction : 1),
+        draggable: false, editable: false, contextMenu: false,
+        toolBar: false, keypress: false, overflowHidden: false,
+        theme: MindElixir.THEME
+      });
+      m.init({ nodeData: root });
+      try{ m.toCenter(); }catch(e){}
+    })
+    .catch(function(){ fail('网络不通：分享服务器没有响应'); });
+})();
+</script>
+</body>
+</html>

@@ -15,6 +15,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { q, tx } from './db.js';
 import { env } from './env.js';
+import { getSessionUser } from './auth.js';
 
 const KEY_RE = /^[A-Za-z0-9._:~-]{1,64}$/;
 const SHA_RE = /^[a-f0-9]{64}$/;
@@ -129,16 +130,25 @@ export function registerObjectRoutes(app, { fail, requireUser }) {
   });
 
   app.get('/api/img/:sha', async (req, reply) => {
-    const user = await requireUser(req, reply);
-    if (!user) return;
     const sha = String(req.params.sha || '').toLowerCase();
     if (!SHA_RE.test(sha)) return fail(reply, 400, 'bad_sha', '图片标识不合法');
-    const rows = await q('SELECT mime, sha256 FROM images WHERE owner_id = ? AND sha256 = ? LIMIT 1', [user.id, sha]);
+    const user = await getSessionUser(req);
+    let rows = [];
+    if (user) {
+      rows = await q('SELECT mime, sha256, owner_id FROM images WHERE owner_id = ? AND sha256 = ? LIMIT 1', [user.id, sha]);
+    } else {
+      /* 匿名只读：这张图必须被某条未撤回的分享快照引用过，才允许看（分享页用） */
+      try {
+        const shared = await q('SELECT 1 FROM share_links WHERE revoked = 0 AND content LIKE ? LIMIT 1', ['%' + sha + '%']);
+        if (shared.length) rows = await q('SELECT mime, sha256, owner_id FROM images WHERE sha256 = ? LIMIT 1', [sha]);
+      } catch (e) { rows = []; }   /* share_links 还没建表时当作没有分享 */
+    }
     if (!rows.length) return fail(reply, 404, 'not_found', '图片不存在');
+    const ownerId = rows[0].owner_id === undefined ? user.id : rows[0].owner_id;
     const ext = MIME_EXT[rows[0].mime] || 'png';
-    const file = imgFilePath(user.id, sha, ext);
+    const file = imgFilePath(ownerId, sha, ext);
     if (!fs.existsSync(file)) return fail(reply, 404, 'file_missing', '图片记录存在但文件丢失');
-    reply.header('Cache-Control', 'private, max-age=31536000, immutable');
+    reply.header('Cache-Control', user ? 'private, max-age=31536000, immutable' : 'public, max-age=3600');
     return reply.type(rows[0].mime).send(fs.createReadStream(file));
   });
 

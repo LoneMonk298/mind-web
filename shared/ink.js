@@ -33,6 +33,7 @@
     tool: 'pen',          // pen | eraser-point | eraser-stroke
     bg: 'blank',          // blank | grid | dark
     penOnly: false,       // true = 只认触控笔，手指不画（防手掌误触）
+    autoPenOnly: true,    // 一检测到触控笔就自动切「仅笔」并锁滚动（手掌压屏不打断笔画）
     readOnly: false,
     minMove: 0.6,         // 采点最小间距（逻辑单位），太密没意义只费流量
     maxDpr: 3,            // 最高按 3 倍分辨率渲染，再高只是浪费
@@ -425,6 +426,20 @@
 
   Ink.prototype._pointerDown = function (evt) {
     if (this.opts.readOnly) return;
+    /* 触控笔落下：这一笔期间锁死画布滚动，手掌压屏不会把页面拖走（也就不会打断笔画） */
+    if (evt.pointerType === 'pen') {
+      this._penGuard = true;
+      if (this.canvas) this.canvas.style.touchAction = 'none';
+      if (!this.opts.penOnly && this.opts.autoPenOnly !== false) {
+        this.opts.penOnly = true;
+        this._applyTouchAction();
+        if (this.canvas) this.canvas.style.touchAction = 'none';
+        this._emit('penmode', true);
+      }
+    } else if (this._penGuard) {
+      evt.preventDefault();          /* 笔正写着：手掌/手指一律吞掉，不落笔也不滚 */
+      return;
+    }
     // 框选要用手指圈（只认笔时手指被放去滚纸，这里放行）
     if (this.opts.penOnly && evt.pointerType !== 'pen' && this.opts.tool !== 'select') return;
     if (evt.pointerType === 'mouse' && evt.button !== 0) return;   // 只认左键
@@ -464,6 +479,7 @@
   };
 
   Ink.prototype._pointerMove = function (evt) {
+    if (this._penGuard && evt.pointerType !== 'pen') return;   /* 写着的时候手掌移动也吞掉 */
     if (!this._pointerId) { this._selHover(evt); return; }   /* 没按下：只换光标 */
     if (evt.pointerId !== this._pointerId) return;
     if (this.opts.tool === 'select') { this._selMove(evt); return; }
@@ -498,6 +514,7 @@
   };
 
   Ink.prototype._pointerUp = function (evt) {
+    if (evt.pointerType === 'pen') { this._penGuard = false; this._applyTouchAction(); }
     if (evt.pointerId !== this._pointerId) return;
     if (this.opts.tool === 'select') { this._selUp(); return; }
     if (!this._live) return;
