@@ -652,8 +652,8 @@ html.dark .s-badge.run{color:#fbbf24}
       <button id="btnRedo" title="重做 (Ctrl+Shift+Z / Ctrl+Y)">↷</button>
       <button id="btnFocus" title="聚焦选中节点 (Ctrl+F)">聚焦</button>
       <button id="btnPresent" title="演示复习 (Ctrl+P)：选中节点则从该节点开始；未选中则继续上次进度">演示</button>
-      <button id="btnMark" title="标记重点 (Ctrl+M)">重点</button>
-      <button id="btnErr" title="标记易错 (Ctrl+Shift+M)：一键打/取消易错标签">易错</button>
+      <button id="btnMark" title="标记重点 (Ctrl+M)">标重点</button>
+      <button id="btnErr" title="标记易错 (Ctrl+Shift+M)：一键打/取消易错标签">标易错</button>
       <button id="btnNextTag" title="在标记节点间循环跳转（Ctrl+J）：复用演示模式的平滑镜头动画">看重难点</button>
       <button id="btnTag" title="节点标记：定义 / 不熟 / 重点…">标签</button>
       <button id="btnStats" title="统计与复习进度（含标签总览）">统计</button>
@@ -691,8 +691,8 @@ html.dark .s-badge.run{color:#fbbf24}
     <!-- 多选浮动条：平板空白处长按框选进入，PC 按住 Ctrl/Shift 点节点也行 -->
     <div id="mselBar" class="msel-bar hidden">
       <span class="msel-n">已选 <b id="mselCount">0</b> 个</span>
-      <button id="mselErr" title="给全部选中节点加/去「易错」">易错</button>
-      <button id="mselKey" title="给全部选中节点加/去「重点」">重点</button>
+      <button id="mselErr" title="给全部选中节点加/去「易错」">标易错</button>
+      <button id="mselKey" title="给全部选中节点加/去「重点」">标重点</button>
       <button id="mselTag" title="打任意标签（同时应用到全部选中节点）">标签</button>
       <button id="mselDone" title="退出多选">完成</button>
     </div>
@@ -1375,10 +1375,9 @@ body.ink-open .node-fab,body.srs-open .node-fab{display:none;}
 <div class="node-fab" id="nodeFab">
   <div class="fab-panel" id="fabPanel">
     <button class="fab-act" data-act="tag" title="标记 / 附注">标记</button>
-    <button class="fab-act" data-act="mark" title="标记重点 (Ctrl+M)">重点</button>
-    <button class="fab-act" data-act="err" title="标记易错 (Ctrl+Shift+M)">易错</button>
+    <button class="fab-act" data-act="mark" title="标记重点 (Ctrl+M)">标重点</button>
+    <button class="fab-act" data-act="err" title="标记易错 (Ctrl+Shift+M)">标易错</button>
     <button class="fab-act" data-act="nextTag" title="在标记节点间循环跳转（重点/易错/自定义标签，Ctrl+J）">看重难点</button>
-    <button class="fab-act" data-act="rename" title="给选中节点改名">改名</button>
   </div>
   <button class="fab-main" id="fabMain" title="节点操作（选中节点时自动展开）">⋯</button>
 </div>
@@ -10008,7 +10007,7 @@ function initUiShell(){
 
   /* 右下节点工具条：选中节点自动展开，2 秒无操作收回 */
   var fab = document.getElementById('nodeFab');
-  var fabActs = { tag:'btnTag', mark:'btnMark', err:'btnErr', nextTag:'btnNextTag', rename:'btnRename' };
+  var fabActs = { tag:'btnTag', mark:'btnMark', err:'btnErr', nextTag:'btnNextTag' };
   var fabTimer = null, fabHover = false;
   function openFab(){ fab.classList.add('open'); }
   function closeFab(){ if(fabTimer) clearTimeout(fabTimer); fab.classList.remove('open'); }
