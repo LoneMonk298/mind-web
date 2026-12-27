@@ -8331,7 +8331,7 @@ function openAuthDialog(){
       + '<button id="authClose" style="' + pri + '">关闭</button></div></div>'
     : '<input id="authU" placeholder="账号" autocomplete="username" style="' + inp + '">'
       + '<input id="authP" type="password" placeholder="密码" autocomplete="current-password" style="' + inp + '">'
-      + '<input id="authInvite" placeholder="邀请码（有就填）" autocomplete="off" style="' + inp + '">'
+      + '<input id="authInviteCode" placeholder="邀请码（有就填）" autocomplete="off" style="' + inp + '">'
       + '<div id="authMsg" style="color:#ef4444;font-size:12.5px;min-height:18px"></div>'
       + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:4px">'
       + '<button id="authCancel" style="' + btn + '">取消</button>'
@@ -8367,9 +8367,9 @@ function openAuthDialog(){
   var del = document.getElementById('authDel');
   if(del) del.onclick = function(){ doAuthDelete(); };
   var inv = document.getElementById('authInvite');
-  if(inv) inv.onclick = function(){ doGenInvite(); };
+  if(inv && inv.tagName === 'BUTTON') inv.onclick = function(){ doGenInvite(); };
     var adm = document.getElementById('authAdmin');
-    if(adm) adm.onclick = function(){ window.open('admin.html', '_blank'); };
+    if(adm) adm.onclick = function(){ location.href = 'admin.html'; };
   var p = document.getElementById('authP');
   if(p) p.addEventListener('keydown', function(e){ if(e.key === 'Enter') doAuthLogin(); });
   var u = document.getElementById('authU');
@@ -8523,7 +8523,7 @@ function doGenInvite(){
 }
 
 async function doAuthRegister(){
-  var uel = document.getElementById('authU'), pel = document.getElementById('authP'), iel = document.getElementById('authInvite');
+  var uel = document.getElementById('authU'), pel = document.getElementById('authP'), iel = document.getElementById('authInviteCode');
   var msg = document.getElementById('authMsg'), go = document.getElementById('authReg');
   if(!uel || !pel || !msg) return;
   var name = String(uel.value || '').trim(), pass = String(pel.value || '');
