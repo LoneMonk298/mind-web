@@ -88,3 +88,22 @@ export function registerShareRoutes(app, { fail, requireUser }) {
     return { ok: true };
   });
 }
+
+
+/** 启动时自建分享表：老库不用手动跑 SQL，稀有失败只记日志、不影响其它接口 */
+export async function ensureShareTable() {
+  await q(`CREATE TABLE IF NOT EXISTS share_links (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    token VARCHAR(32) NOT NULL,
+    owner_id BIGINT UNSIGNED NOT NULL,
+    note_key VARCHAR(64) NOT NULL,
+    title VARCHAR(200) NOT NULL DEFAULT '',
+    content MEDIUMTEXT NOT NULL,
+    revoked TINYINT(1) NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_token (token),
+    KEY idx_owner (owner_id),
+    KEY idx_live (revoked)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+}

@@ -3,7 +3,7 @@ import { env, REPO_ROOT } from './env.js';
 import { q, tx, pool } from './db.js';
 import { registerObjectRoutes, logChange } from './objects.js';
 import { registerAccountRoutes, consumeInvite, INVITE_MSG } from './account.js';
-import { registerShareRoutes } from './share.js';
+import { registerShareRoutes, ensureShareTable } from './share.js';
 import {
   hashPassword,
   verifyPassword,
@@ -337,6 +337,11 @@ app.listen({ port: env.port, host: env.host })
         `数据库连不上（${env.db.host}:${env.db.port}/${env.db.database}）：${err.code || err.message}。` +
           ' 先启动 MySQL（pnpm db:start，或管理员执行 net start MySQL），就绪后保存任意文件即可自动重启。',
       );
+    }
+    try {
+      await ensureShareTable();
+    } catch (err) {
+      app.log.error(`分享表 share_links 建表失败：${err.message}（可手动执行 server/sql/share.sql）`);
     }
     app.log.info(`lonemonk-api ready  http://${env.host}:${env.port}/api/health  (repo: ${REPO_ROOT})`);
   })
