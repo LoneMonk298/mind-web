@@ -91,6 +91,13 @@ html.dark .ol-tag[data-t="易错"]{background:rgba(219,234,254,.16);color:#93c5f
 .tbar-group{display:flex;gap:3px;align-items:center;padding:0 4px;border-left:1px solid var(--bd);margin-left:2px}
 .tbar-group button{padding:5px 7px;font-size:12px}
 .more-wrap{position:relative;flex:none}
+/* 布局下拉：按钮常驻顶栏，菜单复刻「更多」下拉的样式 */
+.layout-btn{flex:none;min-width:56px;justify-content:center;font-variant-numeric:tabular-nums}
+.layout-menu{min-width:136px}
+.layout-menu button{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.layout-menu button .lcheck{visibility:hidden;color:#4f6ef7}
+.layout-menu button.on{font-weight:600}
+.layout-menu button.on .lcheck{visibility:visible}
 .more-menu{position:absolute;right:0;top:calc(100% + 6px);min-width:130px;max-height:min(70vh,340px);overflow:auto;background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:5px;display:flex;flex-direction:column;gap:2px;box-shadow:0 10px 26px rgba(0,0,0,.14);z-index:90}
 .more-menu.hidden{display:none}
 .more-menu button{border:none;background:transparent;text-align:left;padding:7px 10px;border-radius:7px;font-size:12.5px;white-space:nowrap}
@@ -649,6 +656,14 @@ html.dark .s-badge.run{color:#fbbf24}
       <button id="btnSyncState" class="ico sync-btn" title="同步状态：点击打开同步面板">☁<span id="syncDot" class="sync-dot"></span></button>
       <button id="btnTheme" class="ico" title="切换深色 / 浅色">☀</button>
       <button id="btnAuth" title="账号">登录</button>
+      <div class="more-wrap" id="layoutWrap">
+        <button id="btnLayout" class="layout-btn" title="布局方向（下拉切换：右向 / 左向 / 双向）">右向 ▾</button>
+        <div id="layoutMenu" class="more-menu layout-menu hidden">
+          <button data-dir="right">右向展开<span class="lcheck">✓</span></button>
+          <button data-dir="left">左向展开<span class="lcheck">✓</span></button>
+          <button data-dir="side">双向展开<span class="lcheck">✓</span></button>
+        </div>
+      </div>
       <div class="more-wrap">
         <button id="btnMore" class="ico" title="更多操作：合并 / 导出文本 / 云同步 / 编辑源 / 重置">⋯</button>
         <div id="moreMenu" class="more-menu hidden">
@@ -7101,6 +7116,7 @@ function bindMoreMenu(){
   mb.addEventListener('click', function(e){
     e.stopPropagation();
     mm.classList.toggle('hidden');
+    var lm3 = document.getElementById('layoutMenu'); if(lm3) lm3.classList.add('hidden');
   });
   document.addEventListener('click', function(e){
     if(!mm.classList.contains('hidden') && !mm.contains(e.target) && !mb.contains(e.target)) mm.classList.add('hidden');
@@ -7119,6 +7135,81 @@ function bindMoreMenu(){
 
 /* 云端/历史数据里可能混进 null 标签（库的 escapeHtml 直接 .replace 会炸整棵树），
    渲染和落盘前统一清洗：tags 只留非空字符串，topic/children 形态兜底 */
+/* ===== 布局方向（视图级偏好，存 localStorage，跨笔记保持） ===== */
+var _LAYOUT_IDX = { left:0, right:1, side:2 };
+function layoutPref(){
+  var v = "right";
+  try{ v = localStorage.getItem("mm_layout") || "right"; }catch(e){}
+  return _LAYOUT_IDX[v] === undefined ? "right" : v;
+}
+function layoutDirConst(){
+  var p = layoutPref();
+  return p === "left" ? MindElixir.LEFT : (p === "side" ? MindElixir.SIDE : MindElixir.RIGHT);
+}
+function curLayoutName(){
+  if(mind && typeof mind.direction === "number"){
+    if(mind.direction === 0) return "left";
+    if(mind.direction === 2) return "side";
+    if(mind.direction === 1) return "right";
+  }
+  return layoutPref();
+}
+function syncLayoutBtn(){
+  var b = document.getElementById("btnLayout");
+  if(!b) return;
+  var n = curLayoutName();
+  var LAB = { left:"左向", right:"右向", side:"双向" };
+  b.textContent = LAB[n] + " ▾";
+  b.title = "布局方向：" + LAB[n] + "（点开可切换 右向 / 左向 / 双向）";
+  var items = document.querySelectorAll("#layoutMenu button[data-dir]");
+  for(var i=0;i<items.length;i++){
+    items[i].classList.toggle("on", items[i].getAttribute("data-dir") === n);
+  }
+}
+function setLayout(dir, center){
+  if(dir !== "left" && dir !== "right" && dir !== "side") dir = "right";
+  try{ localStorage.setItem("mm_layout", dir); }catch(e){}
+  if(mind){
+    var ok = false;
+    try{
+      if(dir === "left" && typeof mind.initLeft === "function"){ mind.initLeft(); ok = true; }
+      else if(dir === "side" && typeof mind.initSide === "function"){ mind.initSide(); ok = true; }
+      else if(typeof mind.initRight === "function"){ mind.initRight(); ok = true; }
+    }catch(e){ ok = false; }
+    if(!ok){ try{ mind.direction = _LAYOUT_IDX[dir]; if(mind.refresh) mind.refresh(); }catch(e){} }
+    if(center !== false){ try{ if(mind.toCenter) mind.toCenter(); }catch(e){} }
+    try{ scheduleLinkRedraw(); }catch(e){}
+    try{ attachTagDeco(); }catch(e){}
+  }
+  syncLayoutBtn();
+  return dir;
+}
+function bindLayoutMenu(){
+  var lb = document.getElementById("btnLayout"), lm = document.getElementById("layoutMenu");
+  if(!lb || !lm){ return; }
+  if(lb._layoutBound){ syncLayoutBtn(); return; }
+  lb._layoutBound = true;
+  lb.addEventListener("click", function(e){
+    e.stopPropagation();
+    lm.classList.toggle("hidden");
+    var mm2 = document.getElementById("moreMenu"); if(mm2) mm2.classList.add("hidden");
+    syncLayoutBtn();
+  });
+  document.addEventListener("click", function(e){
+    if(!lm.classList.contains("hidden") && !lm.contains(e.target) && !lb.contains(e.target)) lm.classList.add("hidden");
+  });
+  lm.addEventListener("click", function(e){
+    var it = e.target && e.target.closest ? e.target.closest("button[data-dir]") : null;
+    if(!it) return;
+    setLayout(it.getAttribute("data-dir"), true);
+    lm.classList.add("hidden");
+  });
+  /* 库自带的左上三向工具条（左 / 右 / 双向）被点时，同步顶栏按钮上的当前状态 */
+  document.addEventListener("click", function(e){
+    try{ if(e.target && e.target.closest && e.target.closest(".mind-elixir-toolbar.lt")) setTimeout(syncLayoutBtn, 30); }catch(err){}
+  });
+  syncLayoutBtn();
+}
 function sanitizeTree(t){
   if(!t || typeof t !== 'object') return t;
   if(t.topic === null || t.topic === undefined) t.topic = '';
@@ -7149,7 +7240,7 @@ function initMind(data){
   if(mind){ try{ mind.destroy(); }catch(e){} }
   applyInlineHtml(data);
   mind = new MindElixir({
-    el:'#map', direction:MindElixir.RIGHT, draggable:true, editable:true,
+    el:'#map', direction:layoutDirConst(), draggable:true, editable:true,
     contextMenu:true, toolBar:true, keypress:true, overflowHidden:false, allowUndo:true,
     theme: isDark()? MindElixir.DARK_THEME : MindElixir.THEME
   });
@@ -7169,6 +7260,7 @@ function initMind(data){
   /* 换笔记 / 重新渲染后选中状态是空的，把底下的操作条复位 */
   hideNodeOps(); scheduleNodeOps();
   watchToolbar();   /* 往库的原生工具栏里补上「加子节点」图标（重建后会自己补回来） */
+  try{ syncLayoutBtn(); }catch(e){}
   /* 撤销/重做：原生栈覆盖删除/编辑/移动/添加，完成后同步保存与标签徽标；
      库 refresh(prev) 会重新布局导致视图跳走，撤销后自动把镜头拉回操作节点 */
   if(!mind._undoWrapped){
@@ -9599,6 +9691,7 @@ function initPage(){
   try{ bindInkDock(); applyInkWidth(); }catch(e){ console.error('ink bind failed', e); }
   /* 「⋯ 更多」下拉在这里先绑一次：没有笔记时也要能打开云同步 / 使用说明 */
   bindMoreMenu();
+  try{ bindLayoutMenu(); }catch(e){}
   /* 空列表里的「从云端拉取」入口（列表每次重绘都会重建，用委托） */
   document.addEventListener('click', function(e){
     if(e.target && e.target.id === 'emptyPull'){ e.preventDefault(); openSyncModal(); }
