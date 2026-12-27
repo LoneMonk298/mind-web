@@ -1,9 +1,5 @@
 # mind-web（思维导图笔记应用）
 
-从 `vitepress-` 博客仓库里抽出来的**纯静态**思维导图应用：没有构建步骤，没有框架依赖，`notes/` + `shared/` 拷过去就能跑。
-
-> 仓库：`https://github.com/LoneMonk298/mind-web`（当前是**私有**仓库）。原来的草稿纸工程已停做，归档在 `..\ai-scratch-paper-archive-20261226`，确认不要了可以直接删。
-
 ## 目录
 
 | 路径 | 内容 |
