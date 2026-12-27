@@ -2,7 +2,7 @@
 
 从 `vitepress-` 博客仓库里抽出来的**纯静态**思维导图应用：没有构建步骤，没有框架依赖，`notes/` + `shared/` 拷过去就能跑。
 
-> 目录名沿用原来的 `ai-scratch-paper`（草稿纸项目已停做，原工程归档在 `..\ai-scratch-paper-archive-20261226`）；建议 GitHub 仓库名用 `mind-web`。
+> 仓库：`https://github.com/LoneMonk298/mind-web`（当前是**私有**仓库）。原来的草稿纸工程已停做，归档在 `..\ai-scratch-paper-archive-20261226`，确认不要了可以直接删。
 
 ## 目录
 
@@ -30,12 +30,14 @@ shared/    --->    /www/wwwroot/mind.lonemonk.xyz/shared/
 ### A. 服务器侧拉取（推荐，零构建）
 
 ```bash
-# 一次性
-cd /www/wwwroot && git clone <本仓库地址> mind-web
+# 一次性（私有仓库：要么用只读 Deploy Key 走 SSH，要么把仓库改成 Public）
+cd /www/wwwroot && git clone git@github.com:LoneMonk298/mind-web.git mind-web
 
 # 之后每次
 cd /www/wwwroot/mind-web && bash deploy.sh
 ```
+
+私有仓库直接 `https://` clone 会要账号密码（PAT），服务器上不推荐存 PAT；最省事的是给仓库加一个 **Deploy Key（只读）**。代码本身没有密钥（只有密码输入框，不涉及硬编码凭据），改成 Public 也没有安全风险。
 
 配合 GitHub 仓库 Settings → Webhooks 指向服务器上的接收脚本，就能 `git push` 即上线。Webhook 里请：
 - 校验 `X-Hub-Signature-256`（secret 填 GitHub 上那个）
