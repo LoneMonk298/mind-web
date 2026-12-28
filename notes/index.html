@@ -55,8 +55,9 @@ me-tpc{position:relative}
 #map:focus-visible{outline:none}
 /* 按钮只做底色反馈，不要浏览器默认的焦点蓝框（点完还会驻留） */
 button:focus,button:active,button:focus-visible,select:focus,select:focus-visible{outline:none !important;}
-button:focus-visible,select:focus-visible{box-shadow:none;background-color:rgba(102,126,234,.10);}
-button:active{background-color:rgba(102,126,234,.16);}
+button:focus-visible,select:focus-visible{box-shadow:none;}
+/* 按下只压暗一点，不要改 background-color：不然主色按钮（「显示答案」等）会被刷成浅蓝，白字融进底色 */
+button:active{filter:brightness(.93);}
 button::-moz-focus-inner{border:0;padding:0;}
 *{-webkit-tap-highlight-color:transparent;}
 .nd-tags{position:absolute;top:-9px;right:-6px;display:flex;gap:2px;flex-wrap:wrap;justify-content:flex-end;z-index:5;pointer-events:auto}
@@ -460,6 +461,8 @@ body.fs-on .topbar{height:46px}
 .srs-sub{flex:1;min-width:0;font-size:11.5px;color:var(--text2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   border:0;background:transparent;padding:0;text-align:left;cursor:pointer;font-family:inherit}
 @media (hover:hover){.srs-sub:hover{color:var(--pri);text-decoration:underline}}
+.srs-back{padding:5px 9px;border:1px solid var(--bd);border-radius:7px;background:var(--bg);color:var(--text2);font-size:12px;cursor:pointer;white-space:nowrap;font-family:inherit}
+@media (hover:hover){.srs-back:hover{border-color:var(--pri);color:var(--pri)}}
 .srs-btn{padding:5px 11px;border:1px solid var(--bd);border-radius:7px;background:var(--bg);color:var(--text);font-size:12px;cursor:pointer;white-space:nowrap}
 .srs-btn:hover{border-color:var(--text2)}
 .srs-prog{height:3px;background:var(--bd);flex:none;overflow:hidden}
@@ -1228,6 +1231,7 @@ html.dark .s-badge.run{color:#fbbf24}
   <div class="srs-resizer" id="srsResizer" title="按住左右拖动调整宽度，双击恢复自适应"></div>
   <div class="srs-wbadge" id="srsWBadge"></div>
   <div class="srs-bar">
+    <button class="srs-back hidden" id="srsBack" title="返回卡组列表">‹ 卡组</button>
     <span class="srs-title">卡片复习</span>
     <button class="srs-sub" id="srsSub" title="切换卡组">英语二主题词 · 3天冲刺</button>
     <button class="srs-btn" id="srsClose" title="收起（Esc）">收起 ›</button>
@@ -1343,6 +1347,9 @@ html.dark .s-badge.run{color:#fbbf24}
 .node-fab.open .fab-main{background:var(--pri);border-color:var(--pri);color:#fff;}
 body.present-mode .view-rail,body.present-mode .node-fab,
 body.ink-open .node-fab,body.srs-open .node-fab{display:none;}
+body.srs-open .node-ops,
+body.srs-open .msel-bar,
+body.srs-open .mind-elixir-toolbar.rb{display:none!important}
 /* ===== 同步：顶栏状态点 + 面板 ===== */
 .sync-btn{position:relative;}
 .sync-dot{position:absolute;right:4px;bottom:4px;width:7px;height:7px;border-radius:50%;background:var(--bd);box-shadow:0 0 0 1.5px var(--card);}
@@ -4045,15 +4052,16 @@ function srsStateSave(){
     try{ localStorage.setItem(srsStateKey(), JSON.stringify(srsState)); }catch(e){}
   }, 240);
 }
+function srsCfgKey(){ return SRS_CFG_KEY + '::' + (srsDeckId || 'default'); }
 function srsCfgLoad(){
   var d = { mode:'mem', limit:20 };
   try{
-    var r = JSON.parse(localStorage.getItem(SRS_CFG_KEY) || 'null');
+    var r = JSON.parse(localStorage.getItem(srsCfgKey()) || 'null');
     if(r){ if(r.mode) d.mode = r.mode; if(r.limit) d.limit = r.limit; }
   }catch(e){}
   srsCfg = d;
 }
-function srsCfgSave(){ try{ localStorage.setItem(SRS_CFG_KEY, JSON.stringify(srsCfg)); }catch(e){} }
+function srsCfgSave(){ try{ localStorage.setItem(srsCfgKey(), JSON.stringify(srsCfg)); }catch(e){} }
 
 function srsDeckEntry(id){
   var list = (srsIndex && srsIndex.decks) || [];
@@ -4101,6 +4109,7 @@ function srsShowDeckList(){
   if($('srsProgBar')) $('srsProgBar').style.width = '0%';
   if($('srsCounter')) $('srsCounter').textContent = '—';
   if($('srsSub')) $('srsSub').textContent = '选择卡组';
+  if($('srsBack')) $('srsBack').classList.add('hidden');
   dl.classList.remove('hidden');
   dl.innerHTML = '<div class="srs-dl-hint">正在读取卡组清单…</div>';
   srsIndexLoad(function(){
@@ -4154,6 +4163,7 @@ function srsLoadDeck(cb){
     if(!srsDeckId) srsDeckId = d.deck || SRS_DEFAULT_DECK;
     srsLoadingShow('');
     if(d.name && $('srsSub')) $('srsSub').textContent = d.name;
+    if($('srsBack')) $('srsBack').classList.remove('hidden');
     cb();
   };
   xhr.onerror = function(){ srsLoadingShow('卡组加载失败（网络 / 部署里缺文件）'); };
@@ -4427,12 +4437,13 @@ function srsOpen(){
   var el = $('srs'); if(!el) return;
   if(el.classList.contains('open')) return;
   el.classList.add('open');
+  document.body.classList.add('srs-open');
   srsApplyWidth();
   srsBindResize();
+  if(!srsDeckId){ try{ srsDeckId = localStorage.getItem(SRS_DECK_KEY) || ''; }catch(e){} }
   srsCfgLoad();
   $('srsMode').value = srsCfg.mode;
   $('srsLimit').value = String(srsCfg.limit);
-  if(!srsDeckId){ try{ srsDeckId = localStorage.getItem(SRS_DECK_KEY) || ''; }catch(e){} }
   if(!srsDeckId){
     srsShowDeckList();
   } else {
@@ -4444,6 +4455,7 @@ function srsOpen(){
 function srsClose(){
   var el = $('srs'); if(!el) return;
   el.classList.remove('open');
+  document.body.classList.remove('srs-open');
   try{ el.blur(); }catch(e){}
   setStatus('卡片抽屉已收起（工具栏「卡片」再打开）', true);
 }
@@ -4491,6 +4503,8 @@ document.addEventListener('keydown', srsOnKey, true);
   });
   var sb = $('srsSub');
   if(sb) sb.addEventListener('click', function(){ srsShowDeckList(); });
+  var bk = $('srsBack');
+  if(bk) bk.addEventListener('click', function(){ srsShowDeckList(); });
   var dlist = $('srsDeckList');
   if(dlist) dlist.addEventListener('click', function(e){
     var t = e.target.closest ? e.target.closest('[data-deck]') : null;
