@@ -532,6 +532,31 @@ export function registerObjectRoutes(app, { fail, requireUser }) {
     return { ok: true, accepted: accepted.length, failed: errors.length, items: accepted, errors };
   });
 
+  // 批量图片下发（新前端：{ ids:[...] }），单批 ≤80 张，用于把云端有、本机没有的图补齐
+  app.post('/api/notes/img/gather', async (req, reply) => {
+    const user = await requireUser(req, reply);
+    if (!user) return;
+    const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids : [];
+    if (!ids.length) return fail(reply, 400, 'empty_ids', '没有要取的图片');
+    if (ids.length > 80) return fail(reply, 400, 'too_many_ids', '单批最多 80 张');
+
+    const items = [];
+    const errors = [];
+    for (const raw of ids) {
+      const id = String(raw || '');
+      if (!KEY_RE.test(id)) { errors.push({ id, error: 'bad_id' }); continue; }
+      const rows = await q('SELECT sha256, mime FROM images WHERE owner_id = ? AND alias = ? LIMIT 1', [user.id, id]);
+      if (!rows.length) { errors.push({ id, error: 'not_found' }); continue; }
+      const sha = rows[0].sha256;
+      const mime = rows[0].mime;
+      const file = imgFilePath(user.id, sha, MIME_EXT[mime] || 'png');
+      if (!fs.existsSync(file)) { errors.push({ id, error: 'file_missing' }); continue; }
+      const buf = await fsp.readFile(file);
+      items.push({ id, mime, bytes: buf.length, base64: buf.toString('base64') });
+    }
+    return { ok: true, accepted: items.length, failed: errors.length, items, errors };
+  });
+
   // 单张图片下载
   app.get('/api/notes/img/:id', async (req, reply) => {
     const user = await requireUser(req, reply);

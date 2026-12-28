@@ -8202,6 +8202,79 @@ async function syncImagesOnly(){
   }
 }
 
+/* 把云端有、本机没有的图批量拉下来（和上传对称：30 张一批） */
+var IMG_FETCH_CHUNK = 30;
+async function syncDownloadMissingImages(){
+  var refs = await allImgRefsAsync();
+  if(!refs.length) return { total:0, ok:0, fail:0, cached:0 };
+  var imgMap = await _imgStoreAll();
+  var missing = refs.filter(function(id){ return !imgMap[id]; });
+  var cached = refs.length - missing.length;
+  if(!missing.length) return { total:0, ok:0, fail:0, cached:cached };
+
+  var total = missing.length, ok = 0, fail = 0, pending = missing, round = 0, i;
+  while(pending.length && round < 3){
+    if(_syncCancel) break;
+    round++;
+    var chunk = pending.slice(0, IMG_FETCH_CHUNK);
+    var got = {};
+    try{
+      var ir = await apiFetch(SYNC_URL.replace('/notes/sync','/notes/img/gather'), {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ ids: chunk })
+      });
+      if(ir.ok){
+        var jr = {}; try{ jr = await ir.json(); }catch(e){}
+        var items = jr.items || [];
+        for(i=0;i<items.length;i++){
+          var it = items[i];
+          var blob = base64ToBlob('data:' + (it.mime || 'image/webp') + ';base64,' + it.base64);
+          if(!blob) continue;
+          await new Promise(function(res){ imgStorePut(it.id, blob, function(){ res(); }); });
+          got[it.id] = 1;
+        }
+      }else if(ir.status === 401 || ir.status === 403){
+        try{ setSyncState('err', '登录已过期，重新登录后再补拉'); }catch(e){}
+        fail += pending.length;
+        return { total:total, ok:ok, fail:fail, cached:cached };
+      }
+    }catch(e){}
+
+    var next = [];
+    for(i=0;i<pending.length;i++){
+      if(got[pending[i]]){ ok++; continue; }
+      next.push(pending[i]);
+    }
+    pending = next;
+    try{ syncProgressSet(ok, total, '补拉图片 ' + ok + '/' + total); }catch(e){}
+    try{ setSyncState('syncing', '补拉图片 ' + ok + '/' + total + '（没取到 ' + pending.length + ' 张）'); }catch(e){}
+  }
+  fail += pending.length;
+  try{ scheduleHydrate(); }catch(e){}
+  return { total:total, ok:ok, fail:fail, cached:cached };
+}
+
+/* 「只补拉图片」：只下载，不覆盖笔记 */
+async function syncPullImagesOnly(){
+  if(!AUTH){ var _au = await authMe(); if(!_au){ setStatus('先登录账号再补拉图片', false); openAuthDialog(); return; } }
+  if(!scopeMatchesAuth()){ setStatus('本地库不属于当前账号，刷新页面后再试', true); return; }
+  if(_syncRunning){ setStatus('正在同步，稍等…', false); return; }
+  _syncRunning = true; _syncCancel = false;
+  try{
+    try{ syncProgressShow(); }catch(e){}
+    setSyncState('syncing', '正在统计本机缺哪些图…');
+    var r = await syncDownloadMissingImages();
+    if(r.total === 0) setSyncState('ok', r.cached ? ('本机已有 ' + r.cached + ' 张，没有要补的') : '本机笔记里没有图片引用');
+    else if(r.fail) setSyncState('err', '补拉完成：成功 ' + r.ok + ' 张，' + r.fail + ' 张没取到（可再点一次续传）');
+    else setSyncState('ok', '补拉完成：' + r.ok + ' 张已下载');
+    if(curNote){ try{ loadNote(curNote); }catch(e){} }
+  }catch(e){
+    setSyncState('err', (e && e.message) || '补拉失败');
+  }finally{
+    _syncRunning = false;
+  }
+}
+
 /* 本地笔记 ID + 修改时间 */
 function localNoteList(){
   var arr = [];
@@ -8608,8 +8681,12 @@ async function syncPullFull(){
     }
     saveNotes(newList);
     notes = newList;
+    var dImg = { ok:0, fail:0, total:0, cached:0 };
+    try{ dImg = await syncDownloadMissingImages(); }catch(e){}
     syncProgressHide();
-    updateSyncStatus('success','拉取成功！已载入 '+n+' 篇笔记、'+nImg+' 张图片');
+    updateSyncStatus('success','拉取成功！已载入 '+n+' 篇笔记'
+      + (dImg.ok ? ('，补下 '+dImg.ok+' 张图片') : '')
+      + (dImg.fail ? ('，'+dImg.fail+' 张没取到（可再点一次续传）') : ''));
     renderList();
     /* 覆盖后当前笔记可能已不在列表里：优先保留同 id，否则打开第一篇 */
     var keep = curNote ? newList.filter(function(x){ return x.id === curNote.id; })[0] : null;
@@ -8720,6 +8797,9 @@ async function syncNow(opt){
     var r = await syncPushAll(true, true);
     if(r && r.busy) return r;
     if(r && r.needLogin){ setSyncState('err','登录已过期，请重新登录'); return r; }
+    if(!opt.silent){
+      try{ var _pd = await syncDownloadMissingImages(); if(_pd && _pd.fail) setStatus('还有 ' + _pd.fail + ' 张图没取到，可点「只补拉图片」续传', true); }catch(e){}
+    }
     var failN = (r && r.fail) || 0;
     var cfN = _syncConflicts.length;
     if(cfN) setSyncState('err', cfN + ' 篇有冲突，需要选保留哪一份');
@@ -9014,6 +9094,7 @@ function initPage(){
   $('modalSync').addEventListener('click', function(e){ if(e.target === this) closeSyncModal(); });
   $('btnSyncState').onclick = function(){ if(!AUTH){ setStatus('先登录账号再用同步', false); openAuthDialog(); return; } openSyncModal(); };
   var _bsImg = $('btnSyncImgs'); if(_bsImg) _bsImg.onclick = function(){ syncImagesOnly(); };
+  var _bpImg = $('btnPullImgs'); if(_bpImg) _bpImg.onclick = function(){ syncPullImagesOnly(); };
   $('btnSyncNow').onclick = function(){ if(_syncRunning){ setStatus('正在同步，稍等…', false); return; } syncNow({ pull:true }); };
   $('btnCleanCloud').onclick = syncCleanCloud;
   var _adv = $('sync-adv-toggle'), _advB = $('sync-adv-body');
