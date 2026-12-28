@@ -907,6 +907,15 @@ html.dark .s-badge.run{color:#fbbf24}
   <div class="mbox" style="width:min(540px,94vw)">
     <h3>分享这篇笔记</h3>
     <p style="font-size:13px;line-height:1.8">生成一条<b>只读链接</b>：对方不用登录、也改不了内容，打开看到的就是现在这份快照。图片会一起带上；手写草稿不包含在分享里。</p>
+    <div style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px">
+      <span>链接有效期</span>
+      <select id="shareDays" style="padding:7px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--text)">
+        <option value="7">7 天</option>
+        <option value="30" selected>30 天</option>
+        <option value="90">90 天</option>
+      </select>
+      <span style="color:var(--text2);font-size:12px" id="shareExpHint">到期自动失效，可随时撤回</span>
+    </div>
     <div id="shareMsg" class="sync-tip"></div>
     <div style="display:flex;gap:8px;margin-top:10px">
       <input id="shareUrl" readonly placeholder="点「生成」后这里出现链接" style="flex:1;min-width:0;padding:9px 11px;border:1px solid var(--bd);border-radius:8px;font-size:13px;background:var(--card);color:var(--text)">
@@ -1319,12 +1328,14 @@ html.dark .s-badge.run{color:#fbbf24}
 <style id="uiShellCss">
 /* ===== UI 重组：左上视图栏 + 右下节点工具条（全部走主题变量，浅色/深色自动跟随） ===== */
 .hide-in-bar{display:none !important;}
-.view-rail{position:fixed;z-index:133;left:74px;top:66px;display:flex;flex-direction:column;gap:4px;padding:6px;
+/* 库自带的布局浮动条（左/右/双向三个图标）与顶栏的「右向 ▾」重复，直接不显示 */
+.mind-elixir-toolbar.lt{display:none !important;}
+.view-rail{position:fixed;z-index:133;left:8px;top:66px;display:flex;flex-direction:column;gap:4px;padding:6px;
   width:52px;box-sizing:border-box;background:var(--card);border:1px solid var(--bd);
   border-radius:12px;box-shadow:0 6px 18px rgba(15,23,42,.12);
   transition:width .16s ease,padding .16s ease;}
 .view-rail.collapsed{width:32px;padding:4px 3px;}
-body.side-open .view-rail{left:334px;}
+body.side-open .view-rail{left:268px;}
 .view-rail.collapsed .vr-seg,.view-rail.collapsed .vr-btn,.view-rail.collapsed .vr-hr{display:none;}
 .vr-toggle{border:0;background:none;color:var(--text2);font-size:13px;line-height:1;padding:3px 0;cursor:pointer;width:100%;}
 .vr-seg{display:flex;flex-direction:column;gap:3px;}
@@ -8731,13 +8742,15 @@ async function shareCurrentNote(){
     });
     if(msg) msg.textContent = '正在生成链接…';
     var payload = JSON.stringify({ nodeData: root, direction: (mind.direction===undefined?1:mind.direction) });
-    var r2 = await apiFetch(API_BASE + '/api/share', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ noteKey: curNote.id, title: curNote.name || '', content: payload }) });
+    var days = 30;
+    try{ var ds = $('shareDays'); if(ds && ds.value) days = parseInt(ds.value, 10) || 30; }catch(e){}
+    var r2 = await apiFetch(API_BASE + '/api/share', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ noteKey: curNote.id, title: curNote.name || '', content: payload, days: days }) });
     var j2 = null; try{ j2 = await r2.json(); }catch(e){}
     if(!r2.ok) throw new Error((j2 && j2.message) || ('生成失败（HTTP ' + r2.status + '）'));
     var dir = location.pathname.replace(/[^/]*$/,'');
     var link = location.origin + dir + 'share.html?t=' + j2.token;
     if(inp) inp.value = link;
-    if(msg) msg.textContent = '已生成只读链接' + (upN ? ('（含 ' + upN + ' 张图片）') : '') + '：拿到链接的人不用登录，也改不了内容。';
+    if(msg) msg.textContent = '已生成只读链接' + (upN ? ('（含 ' + upN + ' 张图片）') : '') + '：拿到链接的人不用登录，也改不了内容' + (j2 && j2.expiresDay ? ('；有效期至 ' + j2.expiresDay) : '') + '。';
     setStatus('分享链接已生成', true);
   }catch(e){
     if(msg) msg.textContent = (e && e.message ? e.message : '生成失败');
