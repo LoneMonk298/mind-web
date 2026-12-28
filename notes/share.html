@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>笔记分享 · LoneMonk</title>
+<link rel="stylesheet" href="./vendor/katex/katex.min.css">
+<script src="./vendor/katex/katex.min.js"></script>
 <script src="./vendor/mind-elixir.global.js"></script>
 <style>
 :root{--bg:#f6f7fb;--card:#ffffff;--text:#1f2937;--text2:#6b7280;--bd:#e6e8ef}
@@ -61,6 +63,15 @@ function topicHtml(raw){
     return '<img src="' + absSrc(src) + '" alt="' + alt + '"' + dim + ' style="max-width:100%;height:auto;border-radius:6px">';
   });
   s = s.replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/)[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  /* 公式：分享页也要和主站一样渲染 KaTeX */
+  s = s.replace(/\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g, function(_, disp, inl){
+    var tex = (disp !== undefined) ? disp : inl;
+    var isDisp = (disp !== undefined);
+    try{
+      if(window.katex) return katex.renderToString(tex, { throwOnError:false, displayMode:isDisp });
+    }catch(e){}
+    return (isDisp ? '$$' : '$') + tex + (isDisp ? '$$' : '$');
+  });
   s = s.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
   s = s.replace(/\n/g, '<br>');
   return s;

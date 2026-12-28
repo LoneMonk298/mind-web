@@ -14,6 +14,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
 .app{display:flex;height:100vh;height:100dvh}
 .sidebar{width:260px;background:var(--card);border-right:1px solid var(--bd);display:flex;flex-direction:column;transition:margin-left .2s}
 .sidebar.hide{margin-left:-260px}
+/* 首屏把侧栏一次性摆好再建图：不要一边播放 200ms 展开动画一边渲染整棵导图（平板首刷掉帧的主因） */
+.sidebar.no-anim{transition:none}
 .side-h{padding:16px;font-weight:700;font-size:15px;border-bottom:1px solid var(--bd);display:flex;justify-content:space-between;align-items:center}
 .side-h small{font-weight:400;color:var(--text2);font-size:11px}
 .side-list{flex:1;overflow-y:auto;padding:8px}
@@ -2325,6 +2327,7 @@ function bindViewControls(){
 }
 
 
+var _keepSideOnce = false;   /* 首屏第一次载入不做「载入即收起侧栏」，避免刚展开又收起、来回重排 */
 function loadNote(note, cb){
   curNote = note;
   try{ inkSwitchNote(note); }catch(e){}   /* 手写草稿：切笔记就关抽屉、重载角标 */
@@ -2334,7 +2337,7 @@ function loadNote(note, cb){
   $('cur').textContent = note.name;
   var els = document.querySelectorAll('.note');
   for(var i=0;i<els.length;i++) els[i].classList.toggle('on', els[i].dataset.id===note.id);
-  $('sidebar').classList.add('hide');
+  if(_keepSideOnce) _keepSideOnce = false; else $('sidebar').classList.add('hide');
   try{ if(location.hash !== '#'+note.id) history.replaceState(null,'', '#'+note.id); }catch(e){}
   setStatus('加载中…', true);
   noteStoreGet(note.id, function(data){
@@ -4106,13 +4109,15 @@ function srsCloudFlush(){
   for(var i = 0; i < keys.length; i++){
     var it = _srsPushQueue[keys[i]], d = keys[i].split('|')[0];
     delete _srsPushQueue[keys[i]];
-    (byDeck[d] = byDeck[d] || []).push(it);
+    (byDeck[d] = byDeck[d] || { items: [], logs: [] }).items.push(it);
   }
   for(var d in byDeck){
-    (function(deck, items){
+    (function(deck, bag){
+      var logs = [];
+      for(var j = 0; j < bag.items.length; j++) if(bag.items[j].log){ logs.push(bag.items[j].log); delete bag.items[j].log; }
       apiFetch(API_BASE + '/api/srs/state', {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({ deck: deck, items: items })
+        body: JSON.stringify({ deck: deck, items: bag.items, logs: logs })
       }).catch(function(){});
     })(d, byDeck[d]);
   }
@@ -4410,6 +4415,7 @@ function srsGrade(g){
     if(st.D == null) st.D = 5;
   }
   var S = st.S || 0, D = srsClampD(st.D || 5);
+  var S0 = S, D0 = D;                       /* 评前快照，给复习日志用 */
   var elapsed = st.lr ? srsDaysBetween(srsToday, st.lr) : 0;
   /* 同一天重复评（忘了后当场再来）没有「间隔」，按目标留存处理，不然 R=0 会把稳定性算飞 */
   var R = (S > 0 && elapsed > 0) ? srsFsrsR(elapsed, S) : FSRS_DR;
@@ -4444,7 +4450,12 @@ function srsGrade(g){
   }
   srsState.cnt[wasNew ? 'new' : 'rev'] = (srsState.cnt[wasNew ? 'new' : 'rev'] || 0) + 1;
   srsStateSave();
-  srsCloudPush([srsPackCard(id, st)]);
+  var _it = srsPackCard(id, st);
+  /* 二期：留一条复习日志（评前 S/D → 评后 S/D），以后能用它训练自己的 FSRS 权重 */
+  _it.log = { id: id, grade: grade, at: srsToday, elapsed: elapsed,
+              s0: Math.round(S0 * 1000) / 1000, d0: Math.round(D0 * 100) / 100,
+              s1: Math.round(st.S * 1000) / 1000, d1: Math.round(st.D * 100) / 100, ivl: st.i || 0 };
+  srsCloudPush([_it]);
   srsNext();
 }
 
@@ -10153,6 +10164,17 @@ function initPage(){
     });
     return;
   }
+  /* 先把侧栏摆到最终宽度（无动画），再初始化导图：否则地图布局会和宽度动画逐帧抢主线程 */
+  if(window.innerWidth > 768){
+    var _sb0 = $('sidebar');
+    if(_sb0){
+      _sb0.classList.add('no-anim');
+      _sb0.classList.remove('hide');
+      void _sb0.offsetWidth;
+      setTimeout(function(){ try{ _sb0.classList.remove('no-anim'); }catch(e){} }, 420);
+    }
+  }
+  _keepSideOnce = true;
   var want = decodeURIComponent((location.hash||'').replace('#',''));
   if(want){
     for(var i=0;i<notes.length;i++){
@@ -10161,7 +10183,6 @@ function initPage(){
   } else {
     loadNote(notes[0]);
   }
-  if(window.innerWidth>768) $('sidebar').classList.remove('hide');
   /* 首屏稳定后再静默整理其余笔记的截图（一次性，标记记在 mm_img_mig_v1） */
   setTimeout(function(){ try{ autoMigrateAll(); }catch(e){} }, 1800);
   /* 首屏稳定后后台静默同步 */
