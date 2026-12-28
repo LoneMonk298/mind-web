@@ -440,8 +440,8 @@
       evt.preventDefault();          /* 笔正写着：手掌/手指一律吞掉，不落笔也不滚 */
       return;
     }
-    // 框选要用手指圈（只认笔时手指被放去滚纸，这里放行）
-    if (this.opts.penOnly && evt.pointerType !== 'pen' && this.opts.tool !== 'select') return;
+    // 框选要用手指圈（只认笔时手指负责滚纸，这里自己滚，不再交给浏览器手势）
+    if (this.opts.penOnly && evt.pointerType !== 'pen' && this.opts.tool !== 'select') { this._panStart(evt); return; }
     if (evt.pointerType === 'mouse' && evt.button !== 0) return;   // 只认左键
 
     evt.preventDefault();
@@ -480,6 +480,7 @@
 
   Ink.prototype._pointerMove = function (evt) {
     if (this._penGuard && evt.pointerType !== 'pen') return;   /* 写着的时候手掌移动也吞掉 */
+    if (this._pan) { this._panMove(evt); return; }
     if (!this._pointerId) { this._selHover(evt); return; }   /* 没按下：只换光标 */
     if (evt.pointerId !== this._pointerId) return;
     if (this.opts.tool === 'select') { this._selMove(evt); return; }
@@ -515,6 +516,13 @@
 
   Ink.prototype._pointerUp = function (evt) {
     if (evt.pointerType === 'pen') { this._penGuard = false; this._applyTouchAction(); }
+    if (this._pan) {
+      if (evt.pointerId === this._pan.id) {
+        try { this.canvas.releasePointerCapture(evt.pointerId); } catch (e) { /* 忽略 */ }
+        this._pan = null;
+      }
+      return;
+    }
     if (evt.pointerId !== this._pointerId) return;
     if (this.opts.tool === 'select') { this._selUp(); return; }
     if (!this._live) return;
@@ -1128,11 +1136,35 @@
     this._emit('tool', this.opts.tool);
     return this;
   };
-  /** 框选时手指要能画套索，所以不能把纵向滚动留给页面 */
+  /** 画布一律不把滚动手势交给浏览器：笔尖一落下就不会被识别成「拖页面」。
+   *  仅笔模式的手指滚动改由下面 _panStart/_panMove 自己实现。 */
   Ink.prototype._applyTouchAction = function () {
     if (!this.canvas) return;
-    if (this.opts.tool === 'select') this.canvas.style.touchAction = 'none';
-    else this.canvas.style.touchAction = this.opts.penOnly ? 'pan-y' : 'none';
+    this.canvas.style.touchAction = 'none';
+  };
+  /* 找画布外层那个可纵向滚动的容器（一般是 .ink-body） */
+  function _scrollHost(el) {
+    var p = el && el.parentNode;
+    while (p && p.nodeType === 1) {
+      var oy = getComputedStyle(p).overflowY;
+      if ((oy === 'auto' || oy === 'scroll' || oy === 'overlay') && p.scrollHeight > p.clientHeight + 2) return p;
+      p = p.parentNode;
+    }
+    return null;
+  }
+  Ink.prototype._panStart = function (evt) {
+    var el = _scrollHost(this.canvas);
+    if (!el) return;
+    this._pan = { el: el, x: evt.clientX, y: evt.clientY, top: el.scrollTop, left: el.scrollLeft, id: evt.pointerId };
+    try { this.canvas.setPointerCapture(evt.pointerId); } catch (e) { /* ignore */ }
+    evt.preventDefault();
+  };
+  Ink.prototype._panMove = function (evt) {
+    var p = this._pan;
+    if (!p || evt.pointerId !== p.id) return;
+    evt.preventDefault();
+    p.el.scrollTop = p.top - (evt.clientY - p.y);
+    p.el.scrollLeft = p.left - (evt.clientX - p.x);
   };
   Ink.prototype.setColor = function (color) {
     this.opts.color = color;

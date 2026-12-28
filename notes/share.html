@@ -14,7 +14,10 @@ header{position:fixed;inset:0 0 auto 0;height:52px;display:flex;align-items:cent
   padding:0 14px;background:var(--card);border-bottom:1px solid var(--bd);z-index:5}
 header .t{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
 header .tag{font-size:11.5px;color:var(--text2);border:1px solid var(--bd);border-radius:999px;padding:3px 9px;white-space:nowrap}
-#map{position:fixed;inset:52px 0 0 0}
+/* MindElixir 会把 el 自己改成 position:relative 并铺一张很大的画布，
+   所以定位交给外层包裹：包裹固定，里面那层交给库折腾 */
+#mapwrap{position:fixed;inset:52px 0 0 0;overflow:hidden}
+#map{width:100%;height:100%;position:relative}
 #msg{position:fixed;inset:52px 0 0 0;display:flex;align-items:center;justify-content:center;
   color:var(--text2);font-size:14px;text-align:center;padding:24px;line-height:1.8}
 .hide{display:none!important}
@@ -27,7 +30,7 @@ footer{position:fixed;left:0;right:0;bottom:0;text-align:center;font-size:11.5px
   <div class="t" id="title">笔记分享</div>
   <span class="tag">只读</span>
 </header>
-<div id="map" class="hide"></div>
+<div id="mapwrap"><div id="map" class="hide"></div></div>
 <div id="msg">正在打开分享…</div>
 <footer>由 LoneMonk 思维导图生成 · 只读分享</footer>
 <script>
@@ -108,6 +111,7 @@ function fail(msg){
       prep(root);
       var el = document.getElementById('map');
       el.classList.remove('hide');
+      void el.offsetWidth;                  /* 强制布局：库初始化时要拿到真实宽高 */
       document.getElementById('msg').classList.add('hide');
       var m = new MindElixir({
         el: '#map',
@@ -117,7 +121,72 @@ function fail(msg){
         theme: MindElixir.THEME
       });
       m.init({ nodeData: root });
+      try{ m.scale(1); }catch(e){}
       try{ m.toCenter(); }catch(e){}
+      /* 节点多 / 手机竖屏：缩到装得下，再把「整团的中心」摆到屏幕正中。
+         库的滚动发生在 .map-container 上（不是在 #map 上），居中必须改它的 scrollLeft/Top */
+      function fitThenCenter(){
+        var r0 = el.getBoundingClientRect();
+        if(!(r0.width > 40 && r0.height > 40)) return;
+        function box(){
+          var nodes = el.querySelectorAll('me-tpc'), lst = [];
+          if(!nodes.length) return null;
+          var minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+          for(var i = 0; i < nodes.length; i++){
+            var r = nodes[i].getBoundingClientRect();
+            if(r.width <= 0 || r.height <= 0) continue;
+            lst.push(r);
+            if(r.left < minX) minX = r.left;
+            if(r.top < minY) minY = r.top;
+            if(r.right > maxX) maxX = r.right;
+            if(r.bottom > maxY) maxY = r.bottom;
+          }
+          if(!lst.length) return null;
+          return { w: maxX - minX, h: maxY - minY, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 };
+        }
+        try{
+          var b = box();
+          if(!b) return;
+          var sc = Math.min(r0.width * 0.92 / b.w, r0.height * 0.88 / b.h, 1);
+          if(sc < 0.985){
+            try{ m.scale(Math.max(0.15, sc)); }catch(e){}
+            b = box(); if(!b) return;
+          }
+          var mc = el.querySelector('.map-container');
+          if(mc){
+            mc.scrollLeft += b.cx - (r0.left + r0.width / 2);
+            mc.scrollTop += b.cy - (r0.top + r0.height / 2);
+          }
+        }catch(e){}
+      }
+      requestAnimationFrame(fitThenCenter);
+      setTimeout(fitThenCenter, 260);
+
+      /* 只读页也允许平移：按住拖动 = 滚动 .map-container，节点多时能看到边上 */
+      (function(){
+        var drag = null;
+        function sc(){ return el.querySelector('.map-container') || el; }
+        el.addEventListener('pointerdown', function(e){
+          if(e.target.closest('a')) return;
+          var s = sc();
+          drag = { x: e.clientX, y: e.clientY, l: s.scrollLeft, t: s.scrollTop, id: e.pointerId };
+          try{ el.setPointerCapture(e.pointerId); }catch(_e){}
+          el.style.cursor = 'grabbing';
+        });
+        el.addEventListener('pointermove', function(e){
+          if(!drag || e.pointerId !== drag.id) return;
+          var s = sc();
+          s.scrollLeft = drag.l - (e.clientX - drag.x);
+          s.scrollTop = drag.t - (e.clientY - drag.y);
+        });
+        function end(e){
+          if(!drag || (e && e.pointerId !== drag.id)) return;
+          drag = null;
+          el.style.cursor = '';
+        }
+        el.addEventListener('pointerup', end);
+        el.addEventListener('pointercancel', end);
+      })();
     })
     .catch(function(){ fail('网络不通：分享服务器没有响应'); });
 })();
