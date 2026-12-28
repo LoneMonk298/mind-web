@@ -6070,8 +6070,18 @@ function exitMsel(){
 var nodeOpsTarget = null, nodeOpsTimer = 0;
 function hideNodeOps(){
   var b = $('nodeOps'); if(b) b.classList.add('hidden');
+  var hadSel = false;
+  try{ hadSel = document.body.classList.contains('sel-ops'); }catch(e){}
   try{ document.body.classList.remove('sel-ops'); }catch(e){}
   nodeOpsTarget = null;
+  /* 跟着选中态一起开的上拉面板，这里一起收；
+     手动点圆球开的面板（没有选中态）不动它，否则点一下就没了 */
+  if(hadSel){
+    try{
+      var f = $('nodeFab'); if(f) f.classList.remove('open');
+      document.body.classList.remove('fab-open');
+    }catch(e){}
+  }
 }
 /* 有没有「真正挡住画布」的弹窗。
    右侧贴边抽屉（#modalWeb.dock）只盖住右边一条、左边导图照样能点能编辑，
@@ -6091,12 +6101,15 @@ function refreshNodeOps(){
   var modalOpen = !!blockingModal();
   var els = mselEls();
   var single = !msel.on && els.length === 1 && els[0] && els[0].nodeObj;
-  /* 上拉面板收着的时候，底部条不单独出现：两条一起出、一起收 */
-  var fabOpen = false; try{ fabOpen = document.body.classList.contains('fab-open'); }catch(e){}
-  if(!single || !curNote || modalOpen || present.on || !fabOpen){ hideNodeOps(); return; }
+  if(!single || !curNote || modalOpen || present.on){ hideNodeOps(); return; }
   nodeOpsTarget = els[0];
   bar.classList.remove('hidden');
   document.body.classList.add('sel-ops');
+  /* 选中节点＝入口：上拉面板同时展开（两者永远同进同出） */
+  try{
+    var f2 = $('nodeFab'); if(f2) f2.classList.add('open');
+    document.body.classList.add('fab-open');
+  }catch(e){}
   var isRoot = !els[0].nodeObj.parent;
   var d = $('noDel'); if(d) d.disabled = isRoot;
   var s = $('noSib'); if(s) s.disabled = isRoot;
@@ -10543,30 +10556,36 @@ function initUiShell(){
   /* 右下节点工具条：选中节点自动展开，2 秒无操作收回 */
   var fab = document.getElementById('nodeFab');
   var fabActs = { tag:'btnTag', mark:'btnMark', err:'btnErr', nextTag:'btnNextTag' };
-  var fabTimer = null, fabHover = false;
-  /* 上拉选择（fab-panel）与底部操作条同步：展开时一起出，收起时一起收 */
-  function openFab(){
-    fab.classList.add('open');
-    try{ document.body.classList.add('fab-open'); }catch(e){}
-    try{ if(typeof refreshNodeOps === 'function') refreshNodeOps(); }catch(e){}
-  }
+  var fabTimer = null, fabHover = false, fabManual = false;
+  /* 圆球只管自己的上拉面板：开/收都不去动底部操作条（底部条只跟“选中节点”走） */
+  function openFab(){ fab.classList.add('open'); try{ document.body.classList.add('fab-open'); }catch(e){} }
   function closeFab(){
     if(fabTimer) clearTimeout(fabTimer);
     fab.classList.remove('open');
     try{ document.body.classList.remove('fab-open'); }catch(e){}
-    try{ if(typeof hideNodeOps === 'function') hideNodeOps(); }catch(e){}
+    fabManual = false;
+  }
+  function hasSel(){
+    try{ var els = mselEls(); return !msel.on && els.length === 1 && !!els[0] && !!els[0].nodeObj; }catch(e){ return false; }
   }
   function scheduleClose(ms){
     if(fabTimer) clearTimeout(fabTimer);
     if(fabHover) return;                 /* 鼠标/手指还在球上或面板上，先别收 */
     fabTimer = setTimeout(closeFab, ms || 5000);
   }
-  function wake(){ openFab(); scheduleClose(5000); }
+  function wake(){ fabManual = true; openFab(); scheduleClose(6000); }
   fab.addEventListener('pointerenter', function(){ fabHover = true; if(fabTimer) clearTimeout(fabTimer); });
-  fab.addEventListener('pointerleave', function(){ fabHover = false; scheduleClose(5000); });
+  fab.addEventListener('pointerleave', function(){
+    fabHover = false;
+    /* 手动开的（没选中节点）＝悬浮型：指针一离开就毫秒级收起；选中态开的则留着 */
+    if(fabManual && !hasSel()) scheduleClose(300); else scheduleClose(6000);
+  });
   document.getElementById('fabMain').onclick = function(){
-    if(fab.classList.contains('open')){ closeFab(); }
-    else wake();
+    /* 主动点圆球：只切换面板自己，不唤起底部操作条 */
+    if(fab.classList.contains('open')){ closeFab(); return; }
+    fabManual = true;
+    openFab();
+    scheduleClose(6000);
   };
   /* 进入节点编辑（库会插入 textarea / 可编辑节点）时把右下工具条收掉，别挡着输入 */
   document.addEventListener('focusin', function(ev){
@@ -10585,7 +10604,11 @@ function initUiShell(){
     if(a2 === 'tag'){ closeFab(); return; }   /* 标记面板已经弹出来，球先收 */
     scheduleClose(1500);
   });
-  /* 点节点只更新选中态，不自动弹上拉面板（以前就是这里误触发）；入口统一走右下常驻圆球 */
+  /* 点画布空白：上拉面板立即收起，底部条由选中态清空时一起收 */
+  mapEl.addEventListener('pointerdown', function(ev){
+    var n = ev.target && ev.target.closest ? ev.target.closest('[data-nodeid]') : null;
+    if(!n){ closeFab(); }
+  }, true);
   mapEl.addEventListener('wheel', function(){ if(fab.classList.contains('open')) scheduleClose(3000); }, { passive: true });
 }
 })();
