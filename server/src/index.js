@@ -16,6 +16,7 @@ import {
 } from './auth.js';
 
 const VERSION = '1.0.0';
+let SRS_READY = false;
 
 const app = Fastify({
   logger: { level: process.env.LOG_LEVEL || 'info' },
@@ -86,7 +87,7 @@ app.get('/api/health', async () => {
   return { ok: true, service: 'lonemonk-api', version: VERSION, db, time: new Date().toISOString() };
 });
 
-app.get('/api/meta', async () => ({ ok: true, version: VERSION, allowRegister: env.allowRegister, requireInvite: env.requireInvite }));
+app.get('/api/meta', async () => ({ ok: true, version: VERSION, allowRegister: env.allowRegister, requireInvite: env.requireInvite, srsReady: SRS_READY }));
 
 /* ---------------- 账号 ---------------- */
 
@@ -349,6 +350,7 @@ app.listen({ port: env.port, host: env.host })
     }
     try {
       await ensureSrsTable();
+      SRS_READY = true;
     } catch (err) {
       app.log.error(`复习进度表 srs_state 建表失败：${err.message}（可手动执行 server/sql/srs.sql）`);
     }
