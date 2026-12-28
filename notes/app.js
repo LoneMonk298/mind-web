@@ -3392,21 +3392,15 @@ document.addEventListener('click', function(e){
     openLightbox(src, t.getAttribute('alt'));
   }
 }, true);
-/* 带链接的节点同理：第一下只选中，选中后再点才开预览 */
-document.addEventListener('pointerdown', function(e){
-  var a = e.target.closest ? e.target.closest('a[href]') : null;
-  if(!a) return;
-  var nodeEl = a.closest('me-tpc');
-  a.__mmFirstTap = !!(nodeEl && !nodeEl.classList.contains('selected'));
-}, true);
-/* 外链点击 → 内嵌预览面板（demo）；内部笔记链接 data-note 不受影响 */
+/* 外链点击 → 内嵌预览面板（抽屉 / 全屏，按记忆的模式）；内部笔记链接 data-note 不受影响
+   注意：这里必须无条件 preventDefault —— 节点里的 <a> 带 target="_blank"，
+   只要有一次没拦，浏览器就会再开一个新标签页（旧版"第一下只选中"分支就是漏拦的那次）。 */
 document.addEventListener('click', function(e){
   var a = e.target.closest && e.target.closest('a[href]');
   if(!a) return;
   var href = a.getAttribute('href') || '';
   if(!/^https?:\/\//i.test(href)) return;
   if(a.hasAttribute('data-note')) return;
-  if(a.__mmFirstTap){ a.__mmFirstTap = false; return; }   /* 第一下只选中节点 */
   e.preventDefault();
   e.stopImmediatePropagation();
   openWebview(href);
