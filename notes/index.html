@@ -645,10 +645,10 @@ html.dark .s-badge.run{color:#fbbf24}
   .sidebar.no-anim{transition:none}
   body.present-mode .sidebar{transform:translateX(-100%);margin-left:0}
   .sb-x{display:inline-flex;align-items:center;justify-content:center}
-  body.side-open .sb-mask{display:block;position:fixed;inset:var(--tbar-h,52px) 0 0 0;z-index:40;background:transparent}
+  body.side-open .sb-mask{display:block;position:fixed;inset:var(--tbar-h,52px) 0 0 0;z-index:39;background:transparent}
 }
 @media(max-width:768px){
-  .sidebar{position:absolute;z-index:40;height:100%;box-shadow:4px 0 16px #0002}   /* 40 > topbar(30)：侧栏滑出时仍盖住工具栏 */
+  .sidebar{position:absolute;z-index:42;height:100%;box-shadow:4px 0 16px #0002}   /* 42 > 顶栏(30) 且 > 点击遮罩(39)：侧栏永远压在自己的遮罩上，否则整块侧栏点不动 */
   .topbar .t{font-size:13px}
   #find{width:100px}
 }
