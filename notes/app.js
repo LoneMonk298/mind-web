@@ -60,6 +60,7 @@ function applyScope(){
   try{ if(_inkDB) _inkDB.close(); }catch(e){}
   _idbDB = null; _imgDB = null; _inkDB = null;
   try{ localStorage.setItem('mm_scope', SCOPE); }catch(e){}
+  scheduleAnonImgMerge();
 }
 function scopeMatchesAuth(){ return !!AUTH && SCOPE === ('u'+AUTH.id); }
 function lsLastSync(){ return 'mm_notes_last_sync' + scopeSuffix(); }
@@ -7602,6 +7603,36 @@ function openAuthDialog(){
     try{ u.focus(); }catch(e){}
   }
 }
+/* 轻量成功反馈：中间浮一个 ✓ 卡片，1.6s 后自己淡出，不用用户再点关闭 */
+function flashOk(text, ms){
+  var old = document.getElementById('flashOk');
+  if(old && old.parentNode) old.parentNode.removeChild(old);
+  var d = document.createElement('div');
+  d.id = 'flashOk';
+  d.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.94);'
+    + 'z-index:100002;background:#fff;border-radius:14px;padding:16px 20px;'
+    + 'box-shadow:0 18px 50px rgba(15,23,42,.26);display:flex;align-items:center;gap:10px;'
+    + "font:14px/1.5 -apple-system,'Segoe UI',system-ui,sans-serif;color:#1f2937;"
+    + 'opacity:0;transition:opacity .18s ease,transform .18s ease;pointer-events:none';
+  var ic = document.createElement('span');
+  ic.textContent = '✓';
+  ic.style.cssText = 'flex:0 0 auto;width:26px;height:26px;border-radius:50%;background:#059669;color:#fff;'
+    + 'display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700';
+  var tx = document.createElement('span');
+  tx.style.cssText = 'font-weight:600;max-width:min(62vw,340px)';
+  tx.textContent = String(text == null ? '' : text);
+  d.appendChild(ic); d.appendChild(tx);
+  document.body.appendChild(d);
+  requestAnimationFrame(function(){
+    d.style.opacity = '1';
+    d.style.transform = 'translate(-50%,-50%) scale(1)';
+  });
+  setTimeout(function(){
+    d.style.opacity = '0';
+    setTimeout(function(){ if(d.parentNode) d.parentNode.removeChild(d); }, 240);
+  }, ms || 1600);
+}
+
 /* ---------- 阶段3：账号面板（改密 / 资料 / 云端备份 / 注销 / 邀请码） ---------- */
 function acctSheet(title, html, mount){
   var old = document.getElementById('acctDlg'); if(old) old.remove();
@@ -7643,7 +7674,9 @@ function doAuthChangePwd(){
           var r = await apiFetch(API_BASE + '/api/auth/password', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ oldPassword:o.value, newPassword:n.value }) });
           var j = {}; try{ j = await r.json(); }catch(e){}
           if(!r.ok){ msg.style.color = '#ef4444'; msg.textContent = j.message || ('失败 HTTP ' + r.status); return; }
-          msg.style.color = '#059669'; msg.textContent = '已修改，其它设备的登录已失效';
+          var dlg = document.getElementById('acctDlg'); if(dlg) dlg.remove();
+          flashOk('密码已修改，其它设备需重新登录');
+          setStatus('密码已修改', true);
         }catch(e){ msg.style.color = '#ef4444'; msg.textContent = '网络错误：' + ((e && e.message) || e); }
       };
     });
@@ -7842,6 +7875,59 @@ function scopedNoteCount(uid){
   try{ return (JSON.parse(localStorage.getItem('mm_notes_list@u'+uid)||'[]')||[]).length; }catch(e){ return 0; }
 }
 
+/* 单店计数。库不存在时按 0 处理，绝不因为"探测"把空库建出来吓人 */
+function idbCountStore(dbName, storeName, cb){
+  if(!window.indexedDB){ cb(-1); return; }
+  var done = false;
+  function fin(n){ if(done) return; done = true; cb(n); }
+  try{
+    var rq = indexedDB.open(dbName, 1);
+    rq.onupgradeneeded = function(e){
+      var db = e.target.result;
+      if(!db.objectStoreNames.contains(storeName)) db.createObjectStore(storeName, {keyPath:'id'});
+    };
+    rq.onsuccess = function(e){
+      var db = e.target.result;
+      try{
+        if(!db.objectStoreNames.contains(storeName)){ db.close(); fin(0); return; }
+        var c = db.transaction(storeName,'readonly').objectStore(storeName).count();
+        c.onsuccess = function(){ var n = c.result; db.close(); fin(n); };
+        c.onerror = function(){ db.close(); fin(-1); };
+      }catch(err){ try{ db.close(); }catch(e2){} fin(-1); }
+    };
+    rq.onerror = function(){ fin(-1); };
+  }catch(e){ fin(-1); }
+}
+
+/* 登录后的图片并库兜底。
+   事故路径：匿名期把图写进 mm-imgs → 登录后应用只读 mm-imgs@u1 → 图看不见、
+   推送打包也只从 @u1 取图，于是云端永远是 0 张。以前 afterLogin 只看笔记篇数，
+   账号库已有笔记就直接 reload，这条路径被完全绕过。
+   现在：账号库一张图都没有、匿名库有图时，静默搬一次（只搬一次，搬完打标记）。 */
+var _anonImgMergeStarted = 0;
+function scheduleAnonImgMerge(){
+  if(SCOPE === 'anon' || _anonImgMergeStarted) return;
+  var uid = (AUTH && AUTH.id) || 0;
+  if(!uid) return;
+  _anonImgMergeStarted = 1;
+  var skipKey = 'mm_anon_img_skip@u' + uid, doneKey = 'mm_anon_img_merged@u' + uid;
+  try{ if(localStorage.getItem(skipKey) || localStorage.getItem(doneKey)) return; }catch(e){}
+  setTimeout(function(){
+    idbCountStore('mm-imgs','imgs', function(anonN){
+      if(anonN <= 0) return;
+      idbCountStore(IMG_DB,'imgs', function(scopedN){
+        if(scopedN < 0) return;
+        if(scopedN > 0){ try{ localStorage.setItem(doneKey,'1'); }catch(e){} return; }
+        setStatus('正在把本机 ' + anonN + ' 张图片并入账号库…', false);
+        idbCopyStore('mm-imgs','imgs', IMG_DB,'imgs','id', function(ok){
+          try{ localStorage.setItem(doneKey, ok ? '1' : '0'); }catch(e){}
+          if(ok) setStatus('已并入 ' + anonN + ' 张图片，建议同步一次把图推到云端', true);
+        });
+      });
+    });
+  }, 2000);
+}
+
 /* IndexedDB 整店复制：登录时把匿名库搬进账号库 */
 function idbCopyStore(srcDb, srcStore, dstDb, dstStore, keyPath, cb){
   if(!window.indexedDB){ cb(false); return; }
@@ -7936,7 +8022,7 @@ function openScopeDialog(anonN){
     + '</div>';
   document.body.appendChild(d);
   var m = document.getElementById('scopeMerge'); if(m) m.onclick = function(){ d.remove(); doScopeMerge(); };
-  var c = document.getElementById('scopeCloud'); if(c) c.onclick = function(){ d.remove(); try{ if(AUTH && AUTH.id) localStorage.setItem('mm_need_pull_first@u'+AUTH.id,'pull'); }catch(e){} location.reload(); };
+  var c = document.getElementById('scopeCloud'); if(c) c.onclick = function(){ d.remove(); try{ if(AUTH && AUTH.id){ localStorage.setItem('mm_need_pull_first@u'+AUTH.id,'pull'); localStorage.setItem('mm_anon_img_skip@u'+AUTH.id,'1'); } }catch(e){} location.reload(); };
   var x = document.getElementById('scopeCancel'); if(x) x.onclick = function(){ d.remove(); doAuthLogout(); };
 }
 
