@@ -448,12 +448,12 @@ body.fs-on .topbar{height:46px}
 /* 本面板内部用 .hidden 统一控制显隐（页面里没有通用 .hidden 规则，必须自己提权） */
 .srs .hidden{display:none!important}
 .srs.resizing{transition:none;cursor:col-resize}
-.srs-resizer{position:absolute;left:0;top:0;bottom:0;width:26px;cursor:col-resize;z-index:9;background:transparent;touch-action:none;-webkit-user-select:none;user-select:none}
-.srs-resizer::after{content:'';position:absolute;left:7px;top:0;bottom:0;width:3px;border-radius:2px;background:var(--pri);opacity:0;transition:opacity .18s}
-.srs-resizer::before{content:'⋮';position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:14px;line-height:1;color:var(--pri);opacity:0;transition:opacity .18s;pointer-events:none}
-.srs-resizer:hover::after{opacity:.5}
-.srs-resizer:hover::before{opacity:.8}
-.srs.resizing .srs-resizer::after{opacity:1}
+.srs-resizer{position:absolute;left:0;top:0;bottom:0;width:18px;cursor:col-resize;z-index:9;background:transparent;touch-action:none;-webkit-user-select:none;user-select:none}
+/* 只用一条 1px 的淡分隔线；拖动时微微染色，平时不显眼 */
+.srs-resizer::after{content:'';position:absolute;left:0;top:0;bottom:0;width:1px;background:#e6e9f2;opacity:1;transition:background .18s}
+.srs-resizer::before{display:none}
+@media (hover:hover){.srs-resizer:hover::after{background:#d6dae7}}
+.srs.resizing .srs-resizer::after{background:var(--pri);opacity:.4}
 .srs-wbadge{position:absolute;left:16px;top:52px;padding:3px 9px;border-radius:7px;background:rgba(17,24,39,.88);color:#fff;font-size:12px;font-variant-numeric:tabular-nums;opacity:0;transition:opacity .12s;pointer-events:none;z-index:10}
 .srs-wbadge.show{opacity:1}
 .srs-bar{display:flex;align-items:center;gap:8px;padding:12px 14px 10px;border-bottom:1px solid var(--bd);flex:none}
@@ -470,6 +470,9 @@ body.fs-on .topbar{height:46px}
 .srs-meta{display:flex;align-items:center;gap:8px;padding:8px 14px;font-size:12px;color:var(--text2);border-bottom:1px solid var(--bd);flex:none;flex-wrap:wrap}
 .srs-meta .srs-sp{flex:1}
 .srs-meta select{padding:3px 6px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--text);font-size:12px}
+.srs-num{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--text2);white-space:nowrap}
+.srs-num input{width:50px;padding:2px 4px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--text);font-size:12px;text-align:center;font-family:inherit;font-variant-numeric:tabular-nums}
+.srs-num input:focus{outline:none;border-color:var(--pri)}
 .srs-meta b{color:var(--text);font-variant-numeric:tabular-nums}
 .srs-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:20px 18px;overflow:auto}
 .srs-card{width:100%;max-width:460px;text-align:center}
@@ -506,6 +509,11 @@ body.fs-on .topbar{height:46px}
 .srs-dl-hint{font-size:12.5px;color:var(--text2);line-height:1.8;margin-bottom:10px}
 .srs-dl-item{display:flex;flex-direction:column;gap:3px;width:100%;padding:12px 14px;border:1px solid var(--bd);border-radius:12px;background:var(--card);text-align:left;cursor:pointer;font-family:inherit}
 .srs-dl-item:active{background:rgba(102,126,234,.1)}
+.srs-dl-card{padding:12px 14px;border:1px solid var(--bd);border-radius:12px;background:var(--card)}
+.srs-dl-modes{display:flex;gap:7px;margin-top:11px}
+.srs-dl-mode{flex:1;padding:8px 6px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--text);font-size:12.8px;font-family:inherit;cursor:pointer;white-space:nowrap}
+.srs-dl-mode:active{background:rgba(102,126,234,.14)}
+@media (hover:hover){.srs-dl-mode:hover{border-color:var(--pri);color:var(--pri)}}
 .srs-dl-name{font-size:14.5px;font-weight:600;color:var(--text)}
 .srs-dl-meta{font-size:12px;color:var(--text2)}
 .srs-dl-due{font-size:12px;color:var(--pri);font-variant-numeric:tabular-nums}
@@ -1240,17 +1248,8 @@ html.dark .s-badge.run{color:#fbbf24}
   <div class="srs-meta">
     <span id="srsCounter">—</span>
     <span class="srs-sp"></span>
-    <select id="srsMode" title="选择卡型">
-      <option value="mem">记忆卡</option>
-      <option value="spell">拼写卡</option>
-      <option value="all">混合</option>
-    </select>
-    <select id="srsLimit" title="每天最多学多少张新卡">
-      <option value="10">新卡 10</option>
-      <option value="20">新卡 20</option>
-      <option value="40">新卡 40</option>
-      <option value="999">新卡不限</option>
-    </select>
+    <label class="srs-num" title="今天最多复习多少张到期卡">复习 <input id="srsRevLimit" type="number" min="0" max="999" step="10" inputmode="numeric"></label>
+    <label class="srs-num" title="今天最多学多少张新卡">新学 <input id="srsNewLimit" type="number" min="0" max="999" step="10" inputmode="numeric"></label>
   </div>
   <div class="srs-stage">
     <div class="srs-dlist hidden" id="srsDeckList"></div>
@@ -2310,7 +2309,7 @@ function bindViewControls(){
   on('btnZoomIn', function(){ setZoom(getZoom() + 0.15); });
   on('btnZoomOut', function(){ setZoom(getZoom() - 0.15); });
   on('btnFit', function(){ fitView(); });
-  on('btnFocus', function(){ if(mind && mind.isFocusMode) exitFocus(); else focusSelected(); });
+  on('btnFocus', function(){ focusSelected(); });   /* 只往下钻，退出交给「返回」 */
 
   /* Ctrl+滚轮缩放（原生 Ctrl+滚轮已被库拦截，这里补一层防止浏览器缩放） */
   var map = document.getElementById('map');
@@ -2802,6 +2801,8 @@ function gotoNodeById(id){
   return true;
 }
 function goBack(){
+  /* 聚焦状态下「返回」= 退出一层聚焦（和工具条 / 焦点徽章一致） */
+  if(mind && mind.isFocusMode){ exitFocus(); return; }
   while(navStack.length){
     var it = navStack.pop();
     if(typeof it === 'string') it = { note: it, node: '' };   /* 兼容旧格式 */
@@ -2878,22 +2879,15 @@ function setAllExpanded(val){
    关键：transform 围绕画布中心 (10000,10000) 缩放，所以滚动要用绝对值，不能累加。 */
 function fitView(){
   try{
-    var ct = mind.container, cv = mind.map;   // 滚动容器 / 缩放画布
+    var ct = mind.container, cv = mind.map;
     if(!ct || !cv) return;
     var nodes = cv.querySelectorAll('me-tpc, me-root');
     if(!nodes.length) return;
     var cw = ct.clientWidth, ch = ct.clientHeight;
     if(!cw || !ch) return;
 
-    /* 关掉 transform 过渡，否则测量拿到的是动画中间态 */
-    var oldTrans = cv.style.transition, oldVis = cv.style.visibility;
-    cv.style.transition = 'none';
-    /* 量尺寸时先藏起来：不然会闪一帧「放大到 1:1」的样子，看着像先聚焦到中心父节点 */
-    cv.style.visibility = 'hidden';
-
-    /* 1) 回到 1:1，测真实布局坐标 */
-    mind.scale(1);
-    void ct.offsetWidth;                        /* 强制回流 */
+    /* 直接在当前缩放下量屏幕包围盒：不再 scale(1) 重排一次，避免展开后先闪一帧再跳 */
+    var v0 = (mind.scaleVal || 1);
     var cRect = ct.getBoundingClientRect();
     var sl = ct.scrollLeft, st = ct.scrollTop;
     var minX=1e9, minY=1e9, maxX=-1e9, maxY=-1e9, cnt=0;
@@ -2901,30 +2895,30 @@ function fitView(){
       var r = nodes[i].getBoundingClientRect();
       if(!r.width || !r.height) continue;
       cnt++;
-      var x1 = r.left - cRect.left + sl;        /* 屏幕坐标 → 布局坐标 */
-      var y1 = r.top  - cRect.top  + st;
-      if(x1      < minX) minX = x1;
-      if(y1      < minY) minY = y1;
+      var x1 = r.left - cRect.left, y1 = r.top - cRect.top;
+      if(x1 < minX) minX = x1;
+      if(y1 < minY) minY = y1;
       if(x1 + r.width  > maxX) maxX = x1 + r.width;
       if(y1 + r.height > maxY) maxY = y1 + r.height;
     }
-    if(!cnt){ cv.style.transition = oldTrans; cv.style.visibility = oldVis; return; }
+    if(!cnt) return;
 
-    /* 2) 算目标缩放 */
     var bw = Math.max(1, maxX-minX), bh = Math.max(1, maxY-minY);
     var pad = 50;
     var v = Math.min((cw-pad*2)/bw, (ch-pad*2)/bh);
-    v = Math.max(0.5, Math.min(1.25, v));
+    v = Math.max(0.25, Math.min(1.25, v));
 
-    /* 3) 应用缩放，按画布中心 (10000,10000) 为原点算绝对滚动 */
+    /* 屏幕坐标 ↔ 布局坐标：x = O + (X - O) * v0 - scrollLeft，反解后按新缩放算绝对滚动 */
     var O = 10000;
-    var cx = (minX+maxX)/2, cy = (minY+maxY)/2;
+    var cxS = (minX+maxX)/2, cyS = (minY+maxY)/2;
+    var Xl = O + (cxS + sl - O) / v0;
+    var Yl = O + (cyS + st - O) / v0;
+    cv.style.transition = 'none';
     mind.scale(v);
-    ct.scrollLeft = O + (cx - O) * v - cw/2;    /* 绝对赋值，不累加 */
-    ct.scrollTop  = O + (cy - O) * v - ch/2;
-
-    cv.style.transition = oldTrans;
-    cv.style.visibility = oldVis;
+    ct.scrollLeft = O + (Xl - O) * v - cw/2;
+    ct.scrollTop  = O + (Yl - O) * v - ch/2;
+    void ct.offsetWidth;
+    cv.style.transition = '';
     var z = $('zoomVal'); if(z) z.textContent = Math.round(v*100) + '%';
   }catch(e){}
 }
@@ -3085,7 +3079,12 @@ function focusSelected(){
     var cn = mind.currentNodes, cur = mind.currentNode;
     if((!cn || !cn.length) && !cur){ setStatus('请先点选一个节点', true); return; }
     var target = (cn && cn.length) ? cn[0] : cur;
-    var tname = String((target.nodeObj && target.nodeObj.topic) || target.textContent || '');
+    var tid = String((target.nodeObj && target.nodeObj.id) || '');
+    /* 已经聚焦在这一层：再点聚焦不做任何事，避免被当成「返回」 */
+    if(mind.isFocusMode && _fStack.length && tid && tid === String(_fStack[_fStack.length-1].id)){
+      setStatus('已聚焦 · 点「返回」退出', true);
+      return;
+    }
     if(!mind.isFocusMode){
       _fFull = _fClone((mind.getData() || {}).nodeData || {});
       _fView = _mmViewState();
@@ -3093,9 +3092,16 @@ function focusSelected(){
       _fStack = [];
     }
     mind.focusNode(target);
-    _fStack.push({ id: (target.nodeObj && target.nodeObj.id) || '', data: _fClone(mind.nodeData) });
-    var fb = $('focusBadge'); if(fb){ fb.classList.remove('hidden'); fb.title = '点这里（或再点「聚焦」）返回上一层'; }
-    setStatus('已聚焦「'+tname+'」（选子节点再点聚焦可继续深入；点聚焦返回）', true);
+    /* 库对「根节点」不做任何处理，得先确认真的进入了聚焦，别把没生效也说成已聚焦 */
+    var nowId = String((mind.nodeData && mind.nodeData.id) || '');
+    if(!mind.isFocusMode || !nowId || nowId !== tid){
+      setStatus('当前节点已是顶层，不能再聚焦', true);
+      return;
+    }
+    _fStack.push({ id: tid, data: _fClone(mind.nodeData) });
+    var fb = $('focusBadge'); if(fb) fb.title = '点「返回」退出一层';
+    updateFocusBadge();
+    setStatus('已聚焦 · 点「返回」退出', true);
     try{ refreshInkMarks(); }catch(e){}
   }catch(e){ setStatus('聚焦失败', true); }
 }
@@ -3112,7 +3118,7 @@ function exitFocus(){
       try{ mind.refresh(); }catch(e){}
       try{ mind.toCenter(); }catch(e){}
       var fb1 = $('focusBadge'); if(fb1) fb1.classList.remove('hidden');
-      setStatus('返回到上一层聚焦（还能再返回 '+(_fStack.length-1)+' 层）', true);
+      setStatus('已返回上一层', true);
     }else{
       if(_fFull) mind.nodeData = _fClone(_fFull);
       mind.isFocusMode = false;
@@ -3122,7 +3128,7 @@ function exitFocus(){
       try{ mind.refresh(); }catch(e){}
       var fb2 = $('focusBadge'); if(fb2) fb2.classList.add('hidden');
       if(_fView) setTimeout(function(){ _mmSetViewState(_fView); }, 40);
-      setStatus('已退出聚焦（回到进聚焦前的视野，不再自动缩成全图）', true);
+      setStatus('已退出聚焦', true);
     }
     try{ refreshInkMarks(); }catch(e){}
   }catch(e){ setStatus('退出聚焦失败', true); }
@@ -4113,12 +4119,23 @@ function srsCloudFlush(){
 }
 function srsCfgKey(){ return SRS_CFG_KEY + '::' + (srsDeckId || 'default'); }
 function srsCfgLoad(){
-  var d = { mode:'mem', limit:20 };
+  var d = { mode:'mem', revLimit:50, newLimit:20 };
   try{
     var r = JSON.parse(localStorage.getItem(srsCfgKey()) || 'null');
-    if(r){ if(r.mode) d.mode = r.mode; if(r.limit) d.limit = r.limit; }
+    if(r){
+      if(r.mode) d.mode = r.mode;
+      if(r.revLimit != null) d.revLimit = r.revLimit;
+      if(r.newLimit != null) d.newLimit = r.newLimit;
+      else if(r.limit != null) d.newLimit = r.limit;      /* 旧键兼容 */
+    }
   }catch(e){}
+  d.revLimit = Math.max(0, parseInt(d.revLimit, 10) || 0);
+  d.newLimit = Math.max(0, parseInt(d.newLimit, 10) || 0);
   srsCfg = d;
+}
+function srsSyncCfgInputs(){
+  if($('srsRevLimit')) $('srsRevLimit').value = String(srsCfg.revLimit);
+  if($('srsNewLimit')) $('srsNewLimit').value = String(srsCfg.newLimit);
 }
 function srsCfgSave(){ try{ localStorage.setItem(srsCfgKey(), JSON.stringify(srsCfg)); }catch(e){} }
 
@@ -4178,19 +4195,23 @@ function srsShowDeckList(){
       dl.innerHTML = '<div class="srs-dl-hint">还没有卡组。<br>把导出的 JSON 放到 <code>notes/cards/</code>，并在 <code>cards/index.json</code> 里登记一行。</div>';
       return;
     }
-    var h = '<div class="srs-dl-hint">选一个卡组开始复习</div><div class="srs-dl">';
+    var h = '<div class="srs-dl-hint">选一个卡组，再选复习方式</div><div class="srs-dl">';
     for(var i = 0; i < list.length; i++){
-      var d = list[i], due = srsDeckDue(d.id);
-      h += '<button class="srs-dl-item" data-deck="' + escapeHtml(d.id || '') + '">' +
-           '<span class="srs-dl-name">' + escapeHtml(d.name || d.id || '') + '</span>' +
-           '<span class="srs-dl-meta">' + (d.count ? d.count + ' 张' : '') + (d.note ? ' · ' + escapeHtml(d.note) : '') + '</span>' +
-           '<span class="srs-dl-due">今日到期 <b>' + due.due + '</b> · 已学 ' + due.seen + '</span>' +
-           '</button>';
+      var d = list[i], due = srsDeckDue(d.id), id = escapeHtml(d.id || '');
+      h += '<div class="srs-dl-card">' +
+           '<div class="srs-dl-name">' + escapeHtml(d.name || d.id || '') + '</div>' +
+           '<div class="srs-dl-meta">' + (d.count ? d.count + ' 张' : '') + (d.note ? ' · ' + escapeHtml(d.note) : '') + '</div>' +
+           '<div class="srs-dl-due">今日到期 <b>' + due.due + '</b> · 已学 ' + due.seen + '</div>' +
+           '<div class="srs-dl-modes">' +
+             '<button class="srs-dl-mode" data-deck="' + id + '" data-mode="mem">记忆卡</button>' +
+             '<button class="srs-dl-mode" data-deck="' + id + '" data-mode="spell">拼写卡</button>' +
+             '<button class="srs-dl-mode" data-deck="' + id + '" data-mode="all">混合</button>' +
+           '</div></div>';
     }
     dl.innerHTML = h + '</div>';
   });
 }
-function srsPickDeck(id){
+function srsPickDeck(id, mode){
   if(!id) return;
   srsDeckId = id;
   try{ localStorage.setItem(SRS_DECK_KEY, id); }catch(e){}
@@ -4199,8 +4220,9 @@ function srsPickDeck(id){
   if(dl){ dl.classList.add('hidden'); dl.innerHTML = ''; }
   srsStateLoad();
   srsCfgLoad();
-  if($('srsMode')) $('srsMode').value = srsCfg.mode;
-  if($('srsLimit')) $('srsLimit').value = String(srsCfg.limit);
+  if(mode) srsCfg.mode = mode;          /* 卡型跟着这次选择记进该卡组的配置 */
+  srsCfgSave();
+  srsSyncCfgInputs();
   srsLoadDeck(function(){ srsCloudPull(function(){ srsQueueBuild(); }); });
 }
 function srsLoadDeck(cb){
@@ -4265,8 +4287,9 @@ function srsQueueBuild(){
     return (a.day || 0) - (b.day || 0);
   });
   fresh.sort(function(a, b){ return (a.day || 0) - (b.day || 0) || (a.id < b.id ? -1 : 1); });
-  var lim = parseInt(srsCfg.limit, 10) || 20;
-  srsQueue = rev.concat(fresh.slice(0, lim));
+  var lim = Math.max(0, parseInt(srsCfg.newLimit, 10) || 0);
+  var rlim = Math.max(0, parseInt(srsCfg.revLimit, 10) || 0);
+  srsQueue = rev.slice(0, rlim).concat(fresh.slice(0, lim));
   srsStartN = srsQueue.length;
   var dl1 = $('srsDeckList');
   if(dl1 && srsQueue.length){ dl1.classList.add('hidden'); dl1.innerHTML = ''; }
@@ -4427,10 +4450,11 @@ function srsGrade(g){
 
 function srsPaintMeta(){
   var cnt = srsState.cnt || { new:0, rev:0 };
-  var lim = parseInt(srsCfg.limit, 10) || 20;
+  var lim = Math.max(0, parseInt(srsCfg.newLimit, 10) || 0);
+  var rlim = Math.max(0, parseInt(srsCfg.revLimit, 10) || 0);
   var left = srsQueue.length + (srsCur ? 1 : 0);
-  $('srsCounter').innerHTML = '今日 <b>' + (cnt.new + cnt.rev) + '</b> · 新卡 <b>' + cnt.new + '</b>' +
-    (lim < 999 ? '/' + lim : '') + ' · 复习 <b>' + cnt.rev + '</b> · 剩 <b>' + left + '</b>';
+  $('srsCounter').innerHTML = '今日 <b>' + (cnt.new + cnt.rev) + '</b> · 复习 <b>' + cnt.rev + '</b>/' + rlim +
+    ' · 新学 <b>' + cnt.new + '</b>/' + lim + ' · 剩 <b>' + left + '</b>';
   var pct = srsStartN ? Math.round((srsStartN - left) / srsStartN * 100) : 0;
   $('srsProgBar').style.width = Math.max(0, Math.min(100, pct)) + '%';
 }
@@ -4540,8 +4564,7 @@ function srsOpen(){
   srsBindResize();
   if(!srsDeckId){ try{ srsDeckId = localStorage.getItem(SRS_DECK_KEY) || ''; }catch(e){} }
   srsCfgLoad();
-  $('srsMode').value = srsCfg.mode;
-  $('srsLimit').value = String(srsCfg.limit);
+  srsSyncCfgInputs();
   if(!srsDeckId){
     srsShowDeckList();
   } else {
@@ -4556,7 +4579,7 @@ function srsClose(){
   el.classList.remove('open');
   document.body.classList.remove('srs-open');
   try{ el.blur(); }catch(e){}
-  setStatus('卡片抽屉已收起（工具栏「卡片」再打开）', true);
+  setStatus('已收起', true);
 }
 
 /* 面板内的键盘：空格翻面、1/2/3 评分、Esc 收起；输入框里回车提交拼写 */
@@ -4565,6 +4588,7 @@ function srsOnKey(e){
   var t = e.target || {};
   var inInput = t.tagName === 'INPUT';
   if(e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); srsClose(); return; }
+  if(inInput && t.id !== 'srsInput') return;      /* 顶部数量输入框不接管键盘 */
   if(inInput){
     if(e.key === 'Enter'){
       e.preventDefault(); e.stopPropagation();
@@ -4606,19 +4630,19 @@ document.addEventListener('keydown', srsOnKey, true);
   if(bk) bk.addEventListener('click', function(){ srsShowDeckList(); });
   var dlist = $('srsDeckList');
   if(dlist) dlist.addEventListener('click', function(e){
+    var m = e.target.closest ? e.target.closest('[data-mode]') : null;
+    if(m){ srsPickDeck(m.getAttribute('data-deck'), m.getAttribute('data-mode')); return; }
     var t = e.target.closest ? e.target.closest('[data-deck]') : null;
     if(t) srsPickDeck(t.getAttribute('data-deck'));
   });
-  var md = $('srsMode');
-  if(md) md.addEventListener('change', function(){
-    srsCfg.mode = md.value; srsCfgSave();
+  function srsCfgChanged(){
+    srsCfg.revLimit = Math.max(0, parseInt($('srsRevLimit').value, 10) || 0);
+    srsCfg.newLimit = Math.max(0, parseInt($('srsNewLimit').value, 10) || 0);
+    srsCfgSave();
     if(srsDeck && srsState) srsQueueBuild();
-  });
-  var lm = $('srsLimit');
-  if(lm) lm.addEventListener('change', function(){
-    srsCfg.limit = parseInt(lm.value, 10) || 20; srsCfgSave();
-    if(srsDeck && srsState) srsQueueBuild();
-  });
+  }
+  var rv = $('srsRevLimit'); if(rv) rv.addEventListener('change', srsCfgChanged);
+  var nw = $('srsNewLimit'); if(nw) nw.addEventListener('change', srsCfgChanged);
 })();
 /* 图片节点：第一下只负责「选中节点」（不然单图节点根本点不出操作条），选中后再点同一张图才放大。
    pointerdown 捕获阶段判断当时是否已选中；click 兜底合成点击。 */
