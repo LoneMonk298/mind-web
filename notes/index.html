@@ -13,6 +13,8 @@ html.dark{--bg:#16171a;--card:#202127;--text:#e5e7eb;--text2:#9ca3af;--bd:#33353
 body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);height:100vh;height:100dvh;overflow:hidden}
 .app{display:flex;height:100vh;height:100dvh}
 .sidebar{width:260px;background:var(--card);border-right:1px solid var(--bd);display:flex;flex-direction:column;transition:margin-left .2s}
+/* 触控/窄屏：侧栏瞬间开合，不做 200ms 宽度动画 —— 否则视图栏、连线、工具栏都会追着动画逐帧重排（平板首刷的卡顿源） */
+@media (pointer:coarse),(max-width:1180px){ .sidebar{transition:none} }
 .sidebar.hide{margin-left:-260px}
 /* 首屏把侧栏一次性摆好再建图：不要一边播放 200ms 展开动画一边渲染整棵导图（平板首刷掉帧的主因） */
 .sidebar.no-anim{transition:none}
@@ -3076,6 +3078,15 @@ function _mmSetViewState(v){
   setTimeout(apply, 90);   /* 画布刚重建时容器尺寸还没落定，补一次 */
 }
 function _fClone(d){ try{ return JSON.parse(JSON.stringify(d)); }catch(e){ return null; } }
+/* 从整棵树的干净副本里按 id 取子树：库聚焦后 mind.nodeData 是带 parent 循环引用的内部结构，
+   直接 clone 会失败得到 null，再塞回 refresh() 就会把画面清空、后续操作全部失灵 */
+function _subtreeById(root, id){
+  if(!root) return null;
+  if(String(root.id) === String(id)) return root;
+  var ch = root.children || [];
+  for(var i = 0; i < ch.length; i++){ var r = _subtreeById(ch[i], id); if(r) return r; }
+  return null;
+}
 function focusSelected(){
   if(!mind) return;
   try{
@@ -3089,7 +3100,9 @@ function focusSelected(){
       return;
     }
     if(!mind.isFocusMode){
-      _fFull = _fClone((mind.getData() || {}).nodeData || {});
+      var _full0 = null;
+      try{ _full0 = _fClone((mind.getData() || {}).nodeData); }catch(e){}
+      _fFull = _full0 || _fFull;
       _fView = _mmViewState();
       _fDir = mind.direction;
       _fStack = [];
@@ -3101,7 +3114,7 @@ function focusSelected(){
       setStatus('当前节点已是顶层，不能再聚焦', true);
       return;
     }
-    _fStack.push({ id: tid, data: _fClone(mind.nodeData) });
+    _fStack.push({ id: tid });   /* 只记 id；退出时从 _fFull 里取子树，别存库内部结构 */
     var fb = $('focusBadge'); if(fb) fb.title = '点「返回」退出一层';
     updateFocusBadge();
     setStatus('已聚焦 · 点「返回」退出', true);
@@ -3115,24 +3128,31 @@ function exitFocus(){
     _fStack.pop();
     if(_fStack.length){
       var prev = _fStack[_fStack.length-1];
-      mind.nodeData = _fClone(prev.data);
-      mind.isFocusMode = true;
-      mind.nodeDataBackup = _fFull;
-      try{ mind.refresh(); }catch(e){}
-      try{ mind.toCenter(); }catch(e){}
-      var fb1 = $('focusBadge'); if(fb1) fb1.classList.remove('hidden');
-      setStatus('已返回上一层', true);
-    }else{
-      if(_fFull) mind.nodeData = _fClone(_fFull);
-      mind.isFocusMode = false;
-      mind.nodeDataBackup = null;
-      mind.tempDirection = null;
-      if(_fDir !== null && _fDir !== undefined) mind.direction = _fDir;
-      try{ mind.refresh(); }catch(e){}
-      var fb2 = $('focusBadge'); if(fb2) fb2.classList.add('hidden');
-      if(_fView) setTimeout(function(){ _mmSetViewState(_fView); }, 40);
-      setStatus('已退出聚焦', true);
+      var sub = _subtreeById(_fFull, prev.id);
+      if(sub){
+        mind.nodeDataBackup = _fFull;
+        mind.nodeData = _fClone(sub);
+        mind.isFocusMode = true;
+        try{ mind.refresh(); }catch(e){}
+        try{ mind.toCenter(); }catch(e){}
+        var fb1 = $('focusBadge'); if(fb1) fb1.classList.remove('hidden');
+        updateFocusBadge();
+        setStatus('已返回上一层', true);
+        try{ refreshInkMarks(); }catch(e){}
+        return;
+      }
+      _fStack = [];   /* 找不到上一层就按「退出聚焦」处理，绝不留一个空树 */
     }
+    if(_fFull) mind.nodeData = _fClone(_fFull);
+    mind.isFocusMode = false;
+    mind.nodeDataBackup = null;
+    mind.tempDirection = null;
+    if(_fDir !== null && _fDir !== undefined) mind.direction = _fDir;
+    try{ mind.refresh(); }catch(e){}
+    var fb2 = $('focusBadge'); if(fb2) fb2.classList.add('hidden');
+    updateFocusBadge();
+    if(_fView) _mmSetViewState(_fView);   /* 立刻还原视野：之前等 40ms 才设，会先回中心再跳回去 */
+    setStatus('已退出聚焦', true);
     try{ refreshInkMarks(); }catch(e){}
   }catch(e){ setStatus('退出聚焦失败', true); }
 }
@@ -4122,20 +4142,33 @@ function srsCloudFlush(){
     })(d, byDeck[d]);
   }
 }
+var SRS_LIM_KEY = 'mm_srs_lim_v1';   /* 复习/新学数量做成全局默认：在哪填都算数，不再被卡组配置覆盖 */
+function srsLimLoad(){
+  var d = { revLimit: 50, newLimit: 20 };
+  try{
+    var g = JSON.parse(localStorage.getItem(SRS_LIM_KEY) || 'null');
+    if(g){
+      if(g.revLimit != null) d.revLimit = g.revLimit;
+      if(g.newLimit != null) d.newLimit = g.newLimit;
+    }
+  }catch(e){}
+  return { revLimit: Math.max(0, parseInt(d.revLimit, 10) || 0), newLimit: Math.max(0, parseInt(d.newLimit, 10) || 0) };
+}
+function srsLimSave(){
+  try{ localStorage.setItem(SRS_LIM_KEY, JSON.stringify({ revLimit: srsCfg.revLimit, newLimit: srsCfg.newLimit })); }catch(e){}
+}
 function srsCfgKey(){ return SRS_CFG_KEY + '::' + (srsDeckId || 'default'); }
 function srsCfgLoad(){
-  var d = { mode:'mem', revLimit:50, newLimit:20 };
+  var L = srsLimLoad();                       /* 数量永远读全局设置 */
+  var d = { mode:'mem', revLimit:L.revLimit, newLimit:L.newLimit };
   try{
     var r = JSON.parse(localStorage.getItem(srsCfgKey()) || 'null');
     if(r){
-      if(r.mode) d.mode = r.mode;
-      if(r.revLimit != null) d.revLimit = r.revLimit;
-      if(r.newLimit != null) d.newLimit = r.newLimit;
-      else if(r.limit != null) d.newLimit = r.limit;      /* 旧键兼容 */
+      if(r.mode) d.mode = r.mode;             /* 卡型仍是每个卡组各记一份 */
+      if(r.revLimit != null && localStorage.getItem(SRS_LIM_KEY) == null) d.revLimit = Math.max(0, parseInt(r.revLimit, 10) || 0);
+      if(r.newLimit != null && localStorage.getItem(SRS_LIM_KEY) == null) d.newLimit = Math.max(0, parseInt(r.newLimit, 10) || 0);
     }
   }catch(e){}
-  d.revLimit = Math.max(0, parseInt(d.revLimit, 10) || 0);
-  d.newLimit = Math.max(0, parseInt(d.newLimit, 10) || 0);
   srsCfg = d;
 }
 function srsSyncCfgInputs(){
@@ -4225,6 +4258,10 @@ function srsPickDeck(id, mode){
   if(dl){ dl.classList.add('hidden'); dl.innerHTML = ''; }
   srsStateLoad();
   srsCfgLoad();
+  var _rvIn = $('srsRevLimit'), _nwIn = $('srsNewLimit');
+  if(_rvIn && _rvIn.value !== '') srsCfg.revLimit = Math.max(0, parseInt(_rvIn.value, 10) || 0);
+  if(_nwIn && _nwIn.value !== '') srsCfg.newLimit = Math.max(0, parseInt(_nwIn.value, 10) || 0);
+  srsLimSave();
   if(mode) srsCfg.mode = mode;          /* 卡型跟着这次选择记进该卡组的配置 */
   srsCfgSave();
   srsSyncCfgInputs();
@@ -4649,11 +4686,12 @@ document.addEventListener('keydown', srsOnKey, true);
   function srsCfgChanged(){
     srsCfg.revLimit = Math.max(0, parseInt($('srsRevLimit').value, 10) || 0);
     srsCfg.newLimit = Math.max(0, parseInt($('srsNewLimit').value, 10) || 0);
+    srsLimSave();          /* 立刻写全局，选卡组时不会再被盖回默认 */
     srsCfgSave();
     if(srsDeck && srsState) srsQueueBuild();
   }
-  var rv = $('srsRevLimit'); if(rv) rv.addEventListener('change', srsCfgChanged);
-  var nw = $('srsNewLimit'); if(nw) nw.addEventListener('change', srsCfgChanged);
+  var rv = $('srsRevLimit'); if(rv){ rv.addEventListener('input', srsCfgChanged); rv.addEventListener('change', srsCfgChanged); }
+  var nw = $('srsNewLimit'); if(nw){ nw.addEventListener('input', srsCfgChanged); nw.addEventListener('change', srsCfgChanged); }
 })();
 /* 图片节点：第一下只负责「选中节点」（不然单图节点根本点不出操作条），选中后再点同一张图才放大。
    pointerdown 捕获阶段判断当时是否已选中；click 兜底合成点击。 */
@@ -7620,8 +7658,7 @@ function initMind(data){
   try{
     if(document.fonts && document.fonts.ready) document.fonts.ready.then(function(){ scheduleLinkRedraw(); });
   }catch(e){}
-  setTimeout(function(){ scheduleLinkRedraw(); }, 400);
-  setTimeout(function(){ scheduleLinkRedraw(); }, 1200);
+  setTimeout(function(){ scheduleLinkRedraw(); }, 900);
   /* 历史数据里的徽标残留已清洗：立即回写一次，避免导出/编辑源带上垃圾 HTML */
   if(_badgeFixCount){ _badgeFixCount = 0; try{ queueSave(); }catch(e){} }
   mind.bus.addListener('operation', function(){ queueSave(); scheduleNodeOps(); });
@@ -10235,23 +10272,18 @@ function initUiShell(){
   setTimeout(placeRail, 260); setTimeout(placeRail, 900);
   window.addEventListener('resize', placeRail);
   window.addEventListener('scroll', placeRail, { passive: true });   /* 页面可滚动，固定定位要跟着画布走 */
-  /* 侧栏是绝对定位抽屉，展开/收起不改变画布尺寸（ResizeObserver 不会触发）→ 只在点 ☰ 后的 320ms 内逐帧跟一次 */
-  var _sideBtn = document.getElementById('btnSide');
-  if(_sideBtn){
-    _sideBtn.addEventListener('click', function(){
-      var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
-      (function tick(){
-        placeRail();
-        var now = (window.performance && performance.now) ? performance.now() : Date.now();
-        if(now - t0 < 320) requestAnimationFrame(tick);
-      })();
-    });
+  /* 所有重摆合并到一帧，别每来一个事件就量一次布局（侧栏开合已经没有动画，只需要摆一次） */
+  var _railRaf = 0;
+  function placeRailSoon(){
+    if(_railRaf) return;
+    _railRaf = requestAnimationFrame(function(){ _railRaf = 0; try{ placeRail(); }catch(e){} });
   }
-  /* 侧栏收展是宽度动画，画布尺寸一直在变 → 用 ResizeObserver 立刻跟，位置变动有 .18s 过渡 */
-  try{ if(window.ResizeObserver){ var _ro = new ResizeObserver(function(){ placeRail(); }); _ro.observe(mapEl); } }catch(e){}
-  try{   /* 侧栏 class 变化（含初始按宽度决定显隐）也要重摆 */
+  try{
     var _sb2 = document.querySelector('.sidebar');
-    if(_sb2 && window.MutationObserver){ var _mo = new MutationObserver(function(){ placeRail(); }); _mo.observe(_sb2, { attributes:true, attributeFilter:['class'] }); }
+    if(_sb2 && window.MutationObserver){
+      var _mo = new MutationObserver(placeRailSoon);
+      _mo.observe(_sb2, { attributes:true, attributeFilter:['class'] });
+    }
   }catch(e){}
 
   var ACT = { expandAll:'btnExpandAll', collapseAll:'btnCollapseAll', zoomIn:'btnZoomIn', zoomOut:'btnZoomOut', fit:'btnFit', focus:'btnFocus', present:'btnPresent' };
@@ -10306,6 +10338,14 @@ function initUiShell(){
     if(fab.classList.contains('open')){ closeFab(); }
     else wake();
   };
+  /* 进入节点编辑（库会插入 textarea / 可编辑节点）时把右下工具条收掉，别挡着输入 */
+  document.addEventListener('focusin', function(ev){
+    var t = ev.target;
+    if(!t || !fab.classList.contains('open')) return;
+    var tag = (t.tagName || '').toLowerCase();
+    var inMap = !!(t.closest && t.closest('#map'));
+    if(inMap && (tag === 'textarea' || tag === 'input' || t.isContentEditable)) closeFab();
+  });
   document.getElementById('fabPanel').addEventListener('click', function(ev){
     var t = ev.target;
     if(!t || t.tagName !== 'BUTTON') return;
