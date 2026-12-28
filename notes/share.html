@@ -55,26 +55,72 @@ function absSrc(u){
   if(u.indexOf('/api/') === 0) return API_BASE + u;
   return u;
 }
-/* 把节点的 Markdown 摘要（图 / 链接 / 粗体）变成可显示的 HTML，其余一律转义 */
+/* 把节点的 Markdown 摘要（图 / 链接 / 粗体 / 公式）变成可显示的 HTML，其余一律转义。
+   公式先按 $$...$$、\[...\]、\(...\)、$...$ 切出来单独渲染，正文再转义 ——
+   否则 x<y、a&b 这类会被转成 &lt; 交给 KaTeX，渲染出来就是错的（之前“有的能渲染有的不行”就是这个）。 */
+function texEsc(t){
+  return String(t == null ? '' : t).replace(/[&<>"']/g, function(c){
+    return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c];
+  });
+}
+function texHtml(tex, disp){
+  if(!window.katex) return null;
+  try{
+    return katex.renderToString(tex, { displayMode: !!disp, throwOnError: false, strict: false });
+  }catch(e){ return null; }
+}
 function topicHtml(raw){
-  var s = esc(raw);
-  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+=(\d+)x(\d+))?\)/g, function(all, alt, src, w, h){
+  var src = String(raw == null ? '' : raw);
+  var out = '', buf = '', i = 0;
+  function flush(){ if(buf){ out += texEsc(buf); buf = ''; } }
+  while(i < src.length){
+    var two = src.slice(i, i + 2);
+    if(two === '$$'){
+      var e1 = src.indexOf('$$', i + 2);
+      if(e1 > i + 2){
+        var b1 = src.slice(i + 2, e1);
+        flush();
+        out += (texHtml(b1, true) || ('$$' + texEsc(b1) + '$$'));
+        i = e1 + 2; continue;
+      }
+    }
+    if(two === '\\[' || two === '\\('){
+      var close = (two === '\\[') ? '\\]' : '\\)';
+      var e2 = src.indexOf(close, i + 2);
+      if(e2 > i + 2){
+        var b2 = src.slice(i + 2, e2);
+        flush();
+        out += (texHtml(b2, two === '\\[') || texEsc(two + b2 + close));
+        i = e2 + 2; continue;
+      }
+    }
+    if(src.charAt(i) === '$'){
+      var e3 = -1;
+      for(var k = i + 1; k < src.length; k++){
+        var ch = src.charAt(k);
+        if(ch === '$'){ e3 = k; break; }
+        if(ch === '\n'){ break; }
+      }
+      if(e3 > i + 1){
+        var b3 = src.slice(i + 1, e3);
+        /* 形如「$12 到 $15」的价格不当公式：两端不能是空格、长度别太离谱 */
+        if(b3.length < 600 && !/^\s/.test(b3) && !/\s$/.test(b3)){
+          var h3 = texHtml(b3, false);
+          if(h3){ flush(); out += h3; i = e3 + 1; continue; }
+        }
+      }
+    }
+    buf += src.charAt(i); i++;
+  }
+  flush();
+  out = out.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+=(\d+)x(\d+))?\)/g, function(all, alt, u, w, h){
     var dim = (w && h) ? (' width="' + w + '" height="' + h + '"') : '';
-    return '<img src="' + absSrc(src) + '" alt="' + alt + '"' + dim + ' style="max-width:100%;height:auto;border-radius:6px">';
+    return '<img src="' + absSrc(u) + '" alt="' + alt + '"' + dim + ' style="max-width:100%;height:auto;border-radius:6px">';
   });
-  s = s.replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/)[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
-  /* 公式：分享页也要和主站一样渲染 KaTeX */
-  s = s.replace(/\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g, function(_, disp, inl){
-    var tex = (disp !== undefined) ? disp : inl;
-    var isDisp = (disp !== undefined);
-    try{
-      if(window.katex) return katex.renderToString(tex, { throwOnError:false, displayMode:isDisp });
-    }catch(e){}
-    return (isDisp ? '$$' : '$') + tex + (isDisp ? '$$' : '$');
-  });
-  s = s.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
-  s = s.replace(/\n/g, '<br>');
-  return s;
+  out = out.replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/)[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  out = out.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
+  out = out.replace(/\n/g, '<br>');
+  return out;
 }
 function prep(root){
   (function walk(n){

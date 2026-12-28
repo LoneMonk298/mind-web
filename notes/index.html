@@ -12,12 +12,14 @@ html.dark{--bg:#16171a;--card:#202127;--text:#e5e7eb;--text2:#9ca3af;--bd:#33353
 /* 100dvh 兜底：平板浏览器带地址栏时 100vh 比可视区高，底部内容会被挤出屏幕（右下角工具图标消失就是这个原因） */
 body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);height:100vh;height:100dvh;overflow:hidden}
 .app{display:flex;height:100vh;height:100dvh}
-.sidebar{width:260px;background:var(--card);border-right:1px solid var(--bd);display:flex;flex-direction:column;transition:margin-left .2s}
+.sidebar{width:260px;background:var(--card);border-right:1px solid var(--bd);display:flex;flex-direction:column;transition:margin-left .18s cubic-bezier(.22,.61,.36,1)}
 /* 侧栏开合保持平滑过渡；首屏那一次用 .no-anim 瞬间到位，避免建图和动画抢帧 */
 
 .sidebar.hide{margin-left:-260px}
 /* 首屏把侧栏一次性摆好再建图：不要一边播放 200ms 展开动画一边渲染整棵导图（平板首刷掉帧的主因） */
 .sidebar.no-anim{transition:none}
+.sb-x{display:none;flex:none;width:30px;height:30px;line-height:1;font-size:18px}
+.sb-mask{display:none}
 .side-h{padding:16px;font-weight:700;font-size:15px;border-bottom:1px solid var(--bd);display:flex;justify-content:space-between;align-items:center}
 .side-h small{font-weight:400;color:var(--text2);font-size:11px}
 .side-list{flex:1;overflow-y:auto;padding:8px}
@@ -613,6 +615,17 @@ html.dark .s-badge.run{color:#fbbf24}
   .topbar .t{flex:1 1 100%;order:-1;max-width:none}
   .topbar .tbar-group{border-left:none}
 }
+/* 触控/窄屏：侧栏改成覆盖层，画布整宽不动，滑动走 transform（合成层），不再每帧 reflow 整张导图 */
+@media (pointer:coarse),(max-width:1180px){
+  .sidebar{position:fixed;left:0;top:0;bottom:0;z-index:41;transform:translateX(0);
+    transition:transform .2s cubic-bezier(.22,.61,.36,1);will-change:transform;
+    box-shadow:6px 0 20px rgba(15,23,42,.18)}
+  .sidebar.hide{transform:translateX(-100%);margin-left:0}
+  .sidebar.no-anim{transition:none}
+  body.present-mode .sidebar{transform:translateX(-100%);margin-left:0}
+  .sb-x{display:inline-flex;align-items:center;justify-content:center}
+  body.side-open .sb-mask{display:block;position:fixed;inset:0;z-index:40;background:transparent}
+}
 @media(max-width:768px){
   .sidebar{position:absolute;z-index:40;height:100%;box-shadow:4px 0 16px #0002}   /* 40 > topbar(30)：侧栏滑出时仍盖住工具栏 */
   .topbar .t{font-size:13px}
@@ -632,10 +645,12 @@ html.dark .s-badge.run{color:#fbbf24}
     <div class="side-h">
       <span>笔记导图</span>
       <small id="cnt"></small>
+      <button class="ico sb-x" id="sbClose" title="收起目录">×</button>
     </div>
+    <div class="sb-mask" id="sbMask"></div>
     <div class="global-search">
       <div class="gs-row">
-        <input id="globalFind" placeholder="搜所有笔记… (Ctrl+Shift+F)">
+        <input id="globalFind" placeholder="搜所有笔记 (Ctrl+Shift+F)">
         <button class="ico" id="btnBacklinks" title="谁引用了当前笔记">⇄</button>
       </div>
       <div id="globalResults"></div>
@@ -667,7 +682,7 @@ html.dark .s-badge.run{color:#fbbf24}
       <button id="btnBack" title="返回上一个跳转位置（同篇内跳节点、跨笔记跳都会记）">返回</button>
       <span class="focus-badge hidden" id="focusBadge">焦点模式</span>
       <span class="focus-badge hidden" id="filterBadge" style="background:#6366f1;cursor:pointer">过滤中</span>
-      <input id="find" placeholder="搜索节点…">
+      <input id="find" placeholder="搜索节点">
       <div class="tbar-group" title="视图控制">
         <button id="btnExpandAll" class="zoom-ic" title="全部展开 (Ctrl+E)">⊕</button>
         <button id="btnCollapseAll" class="zoom-ic" title="全部折叠 (Ctrl+Shift+E)">⊖</button>
@@ -910,9 +925,9 @@ html.dark .s-badge.run{color:#fbbf24}
     <div style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px">
       <span>链接有效期</span>
       <select id="shareDays" style="padding:7px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--text)">
-        <option value="7">7 天</option>
-        <option value="30" selected>30 天</option>
-        <option value="90">90 天</option>
+        <option value="3">3 天</option>
+        <option value="7" selected>7 天</option>
+        <option value="30">30 天</option>
       </select>
       <span style="color:var(--text2);font-size:12px" id="shareExpHint">到期自动失效，可随时撤回</span>
     </div>
@@ -925,6 +940,10 @@ html.dark .s-badge.run{color:#fbbf24}
       <button id="shareGen" class="pri">生成链接</button>
       <button id="shareOpen">打开看看</button>
       <button id="shareClose">关闭</button>
+    </div>
+    <div id="shareMine" style="margin-top:14px;display:none">
+      <div style="font-size:12px;color:var(--text2);margin-bottom:6px">已生成的链接（只有你自己能看到，到期自动失效）</div>
+      <div id="shareList" style="display:flex;flex-direction:column;gap:6px;max-height:190px;overflow:auto"></div>
     </div>
   </div>
 </div>
@@ -1333,7 +1352,7 @@ html.dark .s-badge.run{color:#fbbf24}
 .view-rail{position:fixed;z-index:96;left:8px;top:66px;display:flex;flex-direction:column;gap:4px;padding:6px;
   width:52px;box-sizing:border-box;background:var(--card);border:1px solid var(--bd);
   border-radius:12px;box-shadow:0 6px 18px rgba(15,23,42,.12);
-  transition:width .16s ease,padding .16s ease,left .2s ease;}
+  transition:width .16s ease,padding .16s ease,left .18s cubic-bezier(.22,.61,.36,1);}
 .view-rail.collapsed{width:32px;padding:4px 3px;}
 body.side-open .view-rail{left:268px;}
 .view-rail.no-anim{transition:none;}
@@ -1363,6 +1382,11 @@ body.side-open .view-rail{left:268px;}
 .node-fab.open .fab-main{background:var(--pri);border-color:var(--pri);color:#fff;}
 body.present-mode .view-rail,body.present-mode .node-fab,
 body.ink-open .node-fab,body.srs-open .node-fab{display:none;}
+/* 任何弹窗打开时：视图栏、浮动球、节点操作条、多选条、库自带工具条、框选层一律让位
+   —— 之前靠 z-index 抢层，总有漏掉的（缩放条 120、操作条 132 都在弹窗 99 之上） */
+body.modal-open .view-rail,body.modal-open .node-fab,body.modal-open .node-ops,
+body.modal-open .msel-bar,body.modal-open .mind-elixir-toolbar,body.modal-open .box-sel,
+body.modal-open .fab-panel{visibility:hidden!important;pointer-events:none!important}
 body.srs-open .node-ops,
 body.srs-open .msel-bar,
 body.srs-open .mind-elixir-toolbar.rb{display:none!important}
@@ -8718,6 +8742,7 @@ async function shareCurrentNote(){
   if(!curNote || !mind){ setStatus('先打开一篇笔记再分享', true); return; }
   var u = await ensureAuth(); if(!u) return;
   var modal = $('modalShare'); if(modal) modal.classList.add('show');
+  shareListLoad();
   var msg = $('shareMsg'), inp = $('shareUrl');
   if(inp) inp.value = '';
   if(msg) msg.textContent = '正在准备快照…';
@@ -8753,9 +8778,58 @@ async function shareCurrentNote(){
     if(inp) inp.value = link;
     if(msg) msg.textContent = '已生成只读链接' + (upN ? ('（含 ' + upN + ' 张图片）') : '') + '：拿到链接的人不用登录，也改不了内容' + (j2 && j2.expiresDay ? ('；有效期至 ' + j2.expiresDay) : '') + '。';
     setStatus('分享链接已生成', true);
+    shareListLoad();
   }catch(e){
     if(msg) msg.textContent = (e && e.message ? e.message : '生成失败');
   }
+}
+/* 分享链接列表：只显示自己的，带到期日与剩余天数，可复制/撤回 */
+function shareDayLeft(dayStr){
+  if(!dayStr) return null;
+  var p = String(dayStr).split('-');
+  var t = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+  var now = new Date(); var a = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((t - a) / 86400000);
+}
+async function shareListLoad(){
+  var wrap = $('shareMine'), box = $('shareList');
+  if(!wrap || !box || !curNote) return;
+  try{
+    if(!AUTH){ wrap.style.display = 'none'; return; }
+    var r = await apiFetch(API_BASE + '/api/shares', { cache:'no-store' });
+    if(!r.ok){ wrap.style.display = 'none'; return; }
+    var j = await r.json();
+    var arr = (j && j.shares) || [];
+    arr = arr.filter(function(x){ return x && !x.revoked && x.noteKey === curNote.id; });
+    box.innerHTML = '';
+    if(!arr.length){ wrap.style.display = 'none'; return; }
+    wrap.style.display = 'block';
+    arr.slice(0, 20).forEach(function(x){
+      var left = shareDayLeft(x.expiresDay);
+      var expired = !!x.expired || (left !== null && left < 0);
+      var tag = expired ? '已过期' : (left === 0 ? '今天到期' : (left === null ? '长期有效' : ('剩余 ' + left + ' 天')));
+      var host = location.pathname.replace(/[^/]*$/, '');
+      var link = location.origin + host + 'share.html?t=' + x.token;
+      var row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--bd);border-radius:8px;font-size:12px';
+      row.innerHTML = '<div style="flex:1;min-width:0">' +
+        '<div style="display:flex;gap:8px;align-items:center"><b style="font-weight:600;color:' + (expired ? 'var(--text2)' : 'var(--text)') + '">' + escAuth(x.expiresDay || '') + ' 到期</b>' +
+        '<span style="color:' + (expired ? 'var(--text2)' : 'var(--pri)') + '">' + tag + '</span></div>' +
+        '<div style="color:var(--text2);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escAuth(link) + '</div></div>';
+      var b1 = document.createElement('button'); b1.textContent = '复制'; b1.style.cssText = 'flex:none;height:28px;padding:0 10px;font-size:12px';
+      b1.addEventListener('click', function(){ try{ navigator.clipboard.writeText(link); }catch(e){} setStatus('链接已复制', true); });
+      var b2 = document.createElement('button'); b2.textContent = '撤回'; b2.style.cssText = 'flex:none;height:28px;padding:0 10px;font-size:12px;color:var(--text2)';
+      b2.addEventListener('click', async function(){
+        try{
+          var rr = await apiFetch(API_BASE + '/api/share/' + x.token, { method:'DELETE' });
+          if(!rr.ok) throw new Error('撤回失败');
+          shareListLoad(); setStatus('已撤回这条分享', true);
+        }catch(e){ setStatus((e && e.message) || '撤回失败', true); }
+      });
+      row.appendChild(b1); row.appendChild(b2);
+      box.appendChild(row);
+    });
+  }catch(e){ try{ wrap.style.display = 'none'; }catch(_){} }
 }
 function shareCopy(){
   var inp = $('shareUrl'); if(!inp || !inp.value) return;
@@ -10260,6 +10334,24 @@ document.addEventListener('DOMContentLoaded', function(){
 });
 /* ===== UI 重组：左上视图栏 + 右下节点工具条 ===== */
 function initUiShell(){
+  /* 弹窗打开时统一收掉画布上的浮动控件：层级靠 z-index 永远会漏，直接不显示最稳 */
+  try{
+    var syncModalChrome = function(){
+      var on = false;
+      var mods = document.querySelectorAll('.modal');
+      for(var i=0;i<mods.length;i++){ if(mods[i].classList.contains('show')){ on = true; break; } }
+      var lb = document.getElementById('imgLightbox');
+      if(lb && lb.classList.contains('show')) on = true;
+      try{ document.body.classList.toggle('modal-open', on); }catch(e){}
+    };
+    syncModalChrome();
+    if(window.MutationObserver){
+      var mo = new MutationObserver(syncModalChrome);
+      var ms = document.querySelectorAll('.modal');
+      for(var i2=0;i2<ms.length;i2++) mo.observe(ms[i2], { attributes:true, attributeFilter:['class'] });
+      document.addEventListener('click', function(){ setTimeout(syncModalChrome, 0); }, true);
+    }
+  }catch(e){}
   var HIDE = ['btnExpandAll','btnCollapseAll','btnZoomIn','btnZoomOut','btnFit','btnFocus','btnPresent','btnOutline','btnTag','btnMark','btnErr','btnNextTag'];
   for(var i=0;i<HIDE.length;i++){ var hb = document.getElementById(HIDE[i]); if(hb) hb.classList.add('hide-in-bar'); }
 
@@ -10279,6 +10371,10 @@ function initUiShell(){
       new MutationObserver(function(){ syncRailSide(); }).observe(_sb2, { attributes:true, attributeFilter:['class'] });
     }
   }catch(e){}
+
+  var sbC = document.getElementById('sbClose'), sbM = document.getElementById('sbMask');
+  if(sbC && !sbC._sb){ sbC._sb = 1; sbC.addEventListener('click', function(){ if(_sb2) _sb2.classList.add('hide'); }); }
+  if(sbM && !sbM._sb){ sbM._sb = 1; sbM.addEventListener('click', function(){ if(_sb2) _sb2.classList.add('hide'); }); }
 
   var ACT = { expandAll:'btnExpandAll', collapseAll:'btnCollapseAll', zoomIn:'btnZoomIn', zoomOut:'btnZoomOut', fit:'btnFit', focus:'btnFocus', present:'btnPresent' };
   function fire(id){ var b = document.getElementById(id); if(b) b.click(); }
