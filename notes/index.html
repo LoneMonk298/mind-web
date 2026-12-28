@@ -10604,11 +10604,22 @@ function initUiShell(){
     if(a2 === 'tag'){ closeFab(); return; }   /* 标记面板已经弹出来，球先收 */
     scheduleClose(1500);
   });
-  /* 点画布空白：上拉面板立即收起，底部条由选中态清空时一起收 */
+  /* 点画布空白才收面板；右键/双指“拖动平移”不算点空白 —— 以前 pointerdown 就收，
+     一拖画布面板就没了 */
+  var pdX = 0, pdY = 0, pdPending = false;
   mapEl.addEventListener('pointerdown', function(ev){
     var n = ev.target && ev.target.closest ? ev.target.closest('[data-nodeid]') : null;
-    if(!n){ closeFab(); }
+    if(n){ pdPending = false; return; }
+    pdX = ev.clientX || 0; pdY = ev.clientY || 0;
+    pdPending = true;
   }, true);
+  window.addEventListener('pointerup', function(ev){
+    if(!pdPending) return;
+    pdPending = false;
+    var dx = (ev.clientX || 0) - pdX, dy = (ev.clientY || 0) - pdY;
+    if(Math.abs(dx) < 9 && Math.abs(dy) < 9) closeFab();   /* 只有“原地点一下”才收起 */
+  }, true);
+  window.addEventListener('pointercancel', function(){ pdPending = false; }, true);
   mapEl.addEventListener('wheel', function(){ if(fab.classList.contains('open')) scheduleClose(3000); }, { passive: true });
 }
 })();
