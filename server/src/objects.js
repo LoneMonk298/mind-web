@@ -484,6 +484,54 @@ export function registerObjectRoutes(app, { fail, requireUser }) {
     return { ok: true, id, sha, bytes: dec.buf.length };
   });
 
+  // 批量图片上传（新前端：{ items:[{ id, base64|dataUrl, mime }] }）
+  // 单请求仍受 16MB bodyLimit 约束，前端按 ~6MB base64 切块。
+  // 配额按"能塞的先塞"：超额的项单独报 img_quota_exceeded，不拖累同批其它项。
+  app.post('/api/notes/img/batch', async (req, reply) => {
+    const user = await requireUser(req, reply);
+    if (!user) return;
+    const body = req.body || {};
+    const items = Array.isArray(body.items) ? body.items : [];
+    if (!items.length) return fail(reply, 400, 'empty_batch', '批量内容为空');
+    if (items.length > 200) return fail(reply, 400, 'too_many_items', '单批最多 200 张');
+
+    // 先取一次已用空间，同批内本地累加，避免每张都去 SUM
+    let used = 0;
+    if (env.imgQuotaBytes) {
+      const rows = await q('SELECT COALESCE(SUM(bytes), 0) AS used FROM images WHERE owner_id = ?', [user.id]);
+      used = Number(rows[0] && rows[0].used) || 0;
+    }
+
+    const accepted = [];
+    const errors = [];
+    for (const it of items) {
+      const id = String((it && it.id) || '');
+      if (!KEY_RE.test(id)) { errors.push({ id, error: 'bad_id' }); continue; }
+      const dec = decodeImage(it || {});
+      if (dec.error) { errors.push({ id, error: 'bad_image', message: dec.error }); continue; }
+
+      const sha = sha256Buf(dec.buf);
+      const dup = await q('SELECT id FROM images WHERE owner_id = ? AND sha256 = ? LIMIT 1', [user.id, sha]);
+      if (!dup.length) {
+        if (env.imgQuotaBytes && used + dec.buf.length > env.imgQuotaBytes) {
+          errors.push({ id, error: 'img_quota_exceeded', message: `图片空间已满（每账号上限 ${quotaText()}）` });
+          continue;
+        }
+        used += dec.buf.length;
+      }
+      const saved = await saveImageFile(user.id, dec.buf, dec.mime);
+      await upsertImageMeta(user.id, saved.sha, dec.mime, dec.buf.length, id);
+      accepted.push({ id, sha: saved.sha, bytes: dec.buf.length });
+    }
+
+    if (accepted.length) {
+      await tx(async (conn) => {
+        for (const r of accepted) await logChange(conn, user.id, 'img', r.sha, 'put', 0);
+      });
+    }
+    return { ok: true, accepted: accepted.length, failed: errors.length, items: accepted, errors };
+  });
+
   // 单张图片下载
   app.get('/api/notes/img/:id', async (req, reply) => {
     const user = await requireUser(req, reply);

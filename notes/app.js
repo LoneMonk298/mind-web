@@ -8096,8 +8096,12 @@ function _blobB64(blob){
   return new Promise(function(resolve){ blobToBase64(blob, function(b64){ resolve(b64 || null); }); });
 }
 
-/* 把"本机有、云端没有"的图逐张补上去。
-   逐张转换 base64（而不是一次把几百张塞进内存），失败重试 3 次。 */
+/* 把"本机有、云端没有"的图补上去。
+   按累计 base64 约 6MB 切块（压缩后单张 ~120KB，约 30–40 张一批），
+   一请求传一批，服务端逐项落盘 —— 689 张从 689 次请求降到 20 次左右。
+   失败项自动重试，最多 3 轮；接口幂等（服务端按 sha 去重）。 */
+var IMG_BATCH_BYTES = 6 * 1024 * 1024;
+
 async function syncUploadMissingImages(){
   var refs = await allImgRefsAsync();
   if(!refs.length) return { total:0, ok:0, fail:0, skipped:0 };
@@ -8105,32 +8109,97 @@ async function syncUploadMissingImages(){
   var local = refs.filter(function(id){ return !!imgMap[id]; });
   if(!local.length) return { total:0, ok:0, fail:0, skipped:0 };
   var sv = await syncGetServerState();
-  var miss = local.filter(function(id){ return !sv.imgs[id]; });
-  var skipN = local.length - miss.length;
-  if(!miss.length) return { total:0, ok:0, fail:0, skipped:skipN };
+  var pending = local.filter(function(id){ return !sv.imgs[id]; });
+  var skipN = local.length - pending.length;
+  var total = pending.length;
+  var ok = 0, fail = 0, round = 0;
 
-  var ok = 0, fail = 0;
-  for(var k=0;k<miss.length;k++){
+  while(pending.length && round < 3){
     if(_syncCancel) break;
-    var iid = miss[k];
-    var b64 = await _blobB64(imgMap[iid]);
-    if(!b64){ fail++; continue; }
-    var okFlag = false;
-    for(var att=0; att<3; att++){
-      if(att > 0) await new Promise(function(r){ setTimeout(r, 800*att); });
+    round++;
+
+    /* 切块：按 blob 大小估 base64（1.4 倍 + 少量头开销） */
+    var chunk = [], bytes = 0, i;
+    for(i=0;i<pending.length;i++){
+      var estBlob = imgMap[pending[i]];
+      var est = Math.ceil(((estBlob && estBlob.size) || 0) * 1.4) + 64;
+      if(chunk.length && bytes + est > IMG_BATCH_BYTES) break;
+      chunk.push(pending[i]);
+      bytes += est;
+    }
+    if(!chunk.length) break;
+
+    var items = [], dead = {}, c;
+    for(c=0;c<chunk.length;c++){
+      var b64 = await _blobB64(imgMap[chunk[c]]);
+      if(b64) items.push({ id:chunk[c], base64:b64 });
+      else { dead[chunk[c]] = 1; fail++; }
+    }
+
+    var okIds = {};
+    if(items.length){
       try{
-        var ir = await apiFetch(SYNC_URL.replace('/notes/sync','/notes/img/') + encodeURIComponent(iid), {
+        var ir = await apiFetch(SYNC_URL.replace('/notes/sync','/notes/img/batch'), {
           method:'POST', headers:{'Content-Type':'application/json'},
-          body: JSON.stringify({ base64:b64 })
+          body: JSON.stringify({ items: items })
         });
-        if(ir.ok){ okFlag = true; break; }
+        if(ir.ok){
+          var jr = {}; try{ jr = await ir.json(); }catch(e){}
+          (jr.items || []).forEach(function(x){ if(x && x.id) okIds[x.id] = 1; });
+        }else if(ir.status === 413){
+          /* 整批被 bodyLimit 拒了：把批量砍半，下一轮重来 */
+          IMG_BATCH_BYTES = Math.max(512 * 1024, Math.floor(IMG_BATCH_BYTES / 2));
+        }else if(ir.status === 401 || ir.status === 403){
+          try{ setSyncState('err', '登录已过期，重新登录后再补传'); }catch(e){}
+          fail += pending.length;
+          return { total:total, ok:ok, fail:fail, skipped:skipN };
+        }
       }catch(e){}
     }
-    if(okFlag) ok++; else fail++;
-    try{ setSyncState('syncing', '补传图片 ' + (k+1) + '/' + miss.length + '（成功 ' + ok + '，失败 ' + fail + '）'); }catch(e){}
-    if(window._syncToast && (k+1) % 5 === 0) _syncToast('补传图片 ' + (k+1) + '/' + miss.length + '…');
+
+    var next = [];
+    for(i=0;i<pending.length;i++){
+      var pid = pending[i];
+      if(dead[pid]) continue;                 /* 读不出 base64，已计失败 */
+      if(chunk.indexOf(pid) < 0){ next.push(pid); continue; }  /* 这轮没轮到 */
+      if(okIds[pid]){ ok++; continue; }
+      next.push(pid);
+    }
+    pending = next;
+
+    var seen = ok + fail;
+    try{ syncProgressSet(seen, total, '补传图片 ' + seen + '/' + total); }catch(e){}
+    try{ setSyncState('syncing', '补传图片 ' + seen + '/' + total + '（成功 ' + ok + '，失败 ' + fail + '）'); }catch(e){}
+    if(window._syncToast) _syncToast('补传图片 ' + seen + '/' + total + '…');
+    if(!items.length && !chunk.length) break;
   }
-  return { total:miss.length, ok:ok, fail:fail, skipped:skipN };
+
+  fail += pending.length;
+  return { total:total, ok:ok, fail:fail, skipped:skipN };
+}
+
+/* 「只补传图片」：不碰笔记，专门把本机独有的图推上去，便于反复重跑 */
+async function syncImagesOnly(){
+  if(!AUTH){ var _au = await authMe(); if(!_au){ setStatus('先登录账号再补传图片', false); openAuthDialog(); return; } }
+  if(!scopeMatchesAuth()){ setStatus('本地库不属于当前账号，刷新页面后再试', true); return; }
+  if(_syncRunning){ setStatus('正在同步，稍等…', false); return; }
+  _syncRunning = true; _syncCancel = false;
+  try{
+    try{ syncProgressShow(); }catch(e){}
+    setSyncState('syncing', '正在统计本机待补传的图片…');
+    var r = await syncUploadMissingImages();
+    if(r.total === 0){
+      setSyncState('ok', r.skipped ? ('云端已有 ' + r.skipped + ' 张，没有要补的') : '本机没有可补传的图片');
+    }else if(r.fail){
+      setSyncState('err', '补传完成：成功 ' + r.ok + ' 张，失败 ' + r.fail + ' 张（可再点一次续传）');
+    }else{
+      setSyncState('ok', '补传完成：' + r.ok + ' 张已上传');
+    }
+  }catch(e){
+    setSyncState('err', (e && e.message) || '补传失败');
+  }finally{
+    _syncRunning = false;
+  }
 }
 
 /* 本地笔记 ID + 修改时间 */
@@ -8944,6 +9013,7 @@ function initPage(){
   $('btnCloseSync').onclick = closeSyncModal;
   $('modalSync').addEventListener('click', function(e){ if(e.target === this) closeSyncModal(); });
   $('btnSyncState').onclick = function(){ if(!AUTH){ setStatus('先登录账号再用同步', false); openAuthDialog(); return; } openSyncModal(); };
+  var _bsImg = $('btnSyncImgs'); if(_bsImg) _bsImg.onclick = function(){ syncImagesOnly(); };
   $('btnSyncNow').onclick = function(){ if(_syncRunning){ setStatus('正在同步，稍等…', false); return; } syncNow({ pull:true }); };
   $('btnCleanCloud').onclick = syncCleanCloud;
   var _adv = $('sync-adv-toggle'), _advB = $('sync-adv-body');
