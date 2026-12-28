@@ -486,7 +486,7 @@ body.fs-on .topbar{height:46px}
 .srs-diff .w-ans{margin-bottom:3px}
 .srs-diff .w-you{margin-top:6px;font-size:12.5px;color:var(--text2)}
 .srs-foot{padding:12px 14px 16px;border-top:1px solid var(--bd);flex:none;display:flex;flex-direction:column;gap:8px}
-.srs-show{width:100%;padding:12px;font-size:14px;border-radius:10px;border:none;background:var(--pri);color:#fff;cursor:pointer;font-family:inherit}
+.srs-show{width:100%;padding:12px;font-size:14px;border-radius:10px;border:none;background:var(--pri)!important;color:#fff!important;cursor:pointer;font-family:inherit}
 .srs-show:hover{filter:brightness(1.05)}
 .srs-tip{font-size:12px;color:var(--text2);text-align:center;line-height:1.9}
 .srs-tip kbd{font-family:inherit;font-size:11px;border:1px solid var(--bd);border-radius:4px;padding:0 4px}
@@ -495,7 +495,7 @@ body.fs-on .topbar{height:46px}
 .srs-grades button:hover{filter:brightness(.97)}
 .srs-grades button.g-again{border-color:#fca5a5;color:#b91c1c}
 .srs-grades button.g-good{border-color:#5eead4;color:#0f766e}
-.srs-grades button.srs-rec{background:var(--pri);border-color:var(--pri);color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.14)}
+.srs-grades button.srs-rec{background:var(--pri)!important;border-color:var(--pri);color:#fff!important;box-shadow:0 2px 10px rgba(0,0,0,.14)}
 .srs-grades kbd,.srs-show kbd{font-family:inherit;font-size:11px;opacity:.7;border:1px solid currentColor;border-radius:4px;padding:0 4px;margin-left:2px}
 .srs-done{text-align:center;color:var(--text2);font-size:13.5px;line-height:2}
 .srs-done b{display:block;font-size:32px;color:var(--pri);margin-bottom:6px}
@@ -4099,6 +4099,7 @@ function srsIndexLoad(cb){
 /* 抽屉里的卡组列表：点一项进入该卡组 */
 function srsShowDeckList(){
   srsDeckId = ''; srsDeck = null; srsCur = null; srsQueue = []; srsRevealed = false;
+  try{ localStorage.removeItem(SRS_DECK_KEY); }catch(e){}   /* 记住「现在停在列表」 */
   var dl = $('srsDeckList'); if(!dl) return;
   $('srsCard').classList.add('hidden');
   $('srsDone').classList.add('hidden');
@@ -4162,6 +4163,8 @@ function srsLoadDeck(cb){
     srsDeck = d;
     if(!srsDeckId) srsDeckId = d.deck || SRS_DEFAULT_DECK;
     srsLoadingShow('');
+    var dl0 = $('srsDeckList');
+    if(dl0){ dl0.classList.add('hidden'); dl0.innerHTML = ''; }
     if(d.name && $('srsSub')) $('srsSub').textContent = d.name;
     if($('srsBack')) $('srsBack').classList.remove('hidden');
     cb();
@@ -4206,6 +4209,8 @@ function srsQueueBuild(){
   var lim = parseInt(srsCfg.limit, 10) || 20;
   srsQueue = rev.concat(fresh.slice(0, lim));
   srsStartN = srsQueue.length;
+  var dl1 = $('srsDeckList');
+  if(dl1 && srsQueue.length){ dl1.classList.add('hidden'); dl1.innerHTML = ''; }
   srsCur = null;
   srsRevealed = false;
   srsNext();
