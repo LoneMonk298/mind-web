@@ -8066,6 +8066,73 @@ async function syncGetServerState(){
   }catch(e){ return { imgs:{}, noteIds:[] }; }
 }
 
+/* 本地全部笔记里出现过的图片 id（不只是"这次要推的笔记"）。
+   图片上传必须和"笔记有没有改动"解耦，否则笔记一旦推送过，
+   之后就永远不会再触发图片上传，云端 imgs 永远是 0。 */
+function allImgRefsAsync(){
+  return new Promise(function(resolve){
+    noteStoreGetAll(function(map){
+      var set = {};
+      var re = /mmimg:\/\/([A-Za-z0-9_\-]+)/g;
+      Object.keys(map || {}).forEach(function(id){
+        var d = (map[id] || {}).nodeData;
+        if(!d) return;
+        (function walk(n){
+          if(!n) return;
+          var t = String(n.topic || ''), m;
+          re.lastIndex = 0;
+          while((m = re.exec(t))) set[m[1]] = 1;
+          (n.children || []).forEach(walk);
+        })(d);
+      });
+      resolve(Object.keys(set));
+    });
+  });
+}
+function _imgStoreAll(){
+  return new Promise(function(resolve){ imgStoreGetAll(function(m){ resolve(m || {}); }); });
+}
+function _blobB64(blob){
+  return new Promise(function(resolve){ blobToBase64(blob, function(b64){ resolve(b64 || null); }); });
+}
+
+/* 把"本机有、云端没有"的图逐张补上去。
+   逐张转换 base64（而不是一次把几百张塞进内存），失败重试 3 次。 */
+async function syncUploadMissingImages(){
+  var refs = await allImgRefsAsync();
+  if(!refs.length) return { total:0, ok:0, fail:0, skipped:0 };
+  var imgMap = await _imgStoreAll();
+  var local = refs.filter(function(id){ return !!imgMap[id]; });
+  if(!local.length) return { total:0, ok:0, fail:0, skipped:0 };
+  var sv = await syncGetServerState();
+  var miss = local.filter(function(id){ return !sv.imgs[id]; });
+  var skipN = local.length - miss.length;
+  if(!miss.length) return { total:0, ok:0, fail:0, skipped:skipN };
+
+  var ok = 0, fail = 0;
+  for(var k=0;k<miss.length;k++){
+    if(_syncCancel) break;
+    var iid = miss[k];
+    var b64 = await _blobB64(imgMap[iid]);
+    if(!b64){ fail++; continue; }
+    var okFlag = false;
+    for(var att=0; att<3; att++){
+      if(att > 0) await new Promise(function(r){ setTimeout(r, 800*att); });
+      try{
+        var ir = await apiFetch(SYNC_URL.replace('/notes/sync','/notes/img/') + encodeURIComponent(iid), {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({ base64:b64 })
+        });
+        if(ir.ok){ okFlag = true; break; }
+      }catch(e){}
+    }
+    if(okFlag) ok++; else fail++;
+    try{ setSyncState('syncing', '补传图片 ' + (k+1) + '/' + miss.length + '（成功 ' + ok + '，失败 ' + fail + '）'); }catch(e){}
+    if(window._syncToast && (k+1) % 5 === 0) _syncToast('补传图片 ' + (k+1) + '/' + miss.length + '…');
+  }
+  return { total:miss.length, ok:ok, fail:fail, skipped:skipN };
+}
+
 /* 本地笔记 ID + 修改时间 */
 function localNoteList(){
   var arr = [];
@@ -8088,6 +8155,9 @@ async function syncPushAll(silent, selective){
     return {ok:false, count:0};
   }
   /* 选择性推送：只推上次同步后修改过的笔记 */
+  /* 先补传图片：不管这次有没有笔记改动 */
+  var uImg = { total:0, ok:0, fail:0, skipped:0 };
+  try{ uImg = await syncUploadMissingImages(); }catch(e){ uImg = { total:0, ok:0, fail:0 }; }
   var pushIds = localNotes.map(function(x){ return x.id; });
   if(selective){
     var last = localStorage.getItem(lsLastSync()) || '';
@@ -8101,7 +8171,7 @@ async function syncPushAll(silent, selective){
   if(!p.count){
     if(!silent) updateSyncStatus('info', selective && localStorage.getItem(lsLastSync()) ? '自上次同步后没有新修改的笔记' : '本机还没有任何笔记数据');
     _syncRunning = false;
-    return {ok:true, count:0};
+    return {ok:true, count:0, imgOk:(uImg.ok||0), imgFail:(uImg.fail||0)};
   }
   var ids = Object.keys(p.payload);
   var conflictList = [];
@@ -8588,9 +8658,11 @@ async function syncNow(opt){
     else {
       setSyncState('ok', opt.pull ? '本机与云端已一致' : '本机改动已上传');
       var up = (r && r.count) || 0;
+      var upImg = (r && r.imgOk) || 0;
       if(!opt.silent){
         updateSyncStatus('success', (opt.pull ? '同步完成' : '已上传')
-          + (up ? '：本次上传 ' + up + ' 篇' : '：没有待上传的改动'));
+          + (up ? '：本次上传 ' + up + ' 篇' : '：没有待上传的改动')
+          + (upImg ? '，补传 ' + upImg + ' 张图片' : ''));
       }
     }
     return r;
