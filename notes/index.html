@@ -4052,6 +4052,65 @@ function srsStateSave(){
     try{ localStorage.setItem(srsStateKey(), JSON.stringify(srsState)); }catch(e){}
   }, 240);
 }
+/* ---- 账号级同步：本地是离线缓存，登录后与服务端按 last_review 取新者合并 ---- */
+var _srsPushTimer = 0, _srsPushQueue = {};
+function srsPackCard(id, st){
+  return {
+    id: id,
+    S: Math.round((st.S || 1) * 1000) / 1000,
+    D: Math.round((st.D || 5) * 100) / 100,
+    due: st.d || '', reps: st.r || 0, lapses: st.l || 0,
+    ivl: st.i || 0, last: st.lr || ''
+  };
+}
+function srsCloudPull(cb){
+  if(!AUTH || !srsDeckId){ if(cb) cb(); return; }
+  var deck = srsDeckId, url = API_BASE + '/api/srs/state?deck=' + encodeURIComponent(deck);
+  apiFetch(url, { cache:'no-store' }).then(function(r){
+    return r.ok ? r.json() : null;
+  }).then(function(j){
+    if(!j || !j.items) return;
+    var push = [];
+    for(var i = 0; i < j.items.length; i++){
+      var it = j.items[i], lid = it.id, lc = srsState.cards[lid], ts = it.last || '';
+      if(!lc || (lc.lr || '') < ts){
+        /* 云端更新：直接接管（没学过的卡 r=0 也保留，排队时按 d 判断） */
+        srsState.cards[lid] = { S: it.S, D: it.D, d: it.due || ts, r: it.reps || 0, l: it.lapses || 0,
+                                i: it.ivl || 0, lr: ts, s: (it.reps ? 'rev' : 'new') };
+      } else if((lc.lr || '') > ts){
+        push.push(srsPackCard(lid, lc));      /* 本地更新：反向补上去 */
+      }
+    }
+    if(push.length) srsCloudPush(push, deck);
+    srsStateSave();
+  }).catch(function(){}).then(function(){ if(cb) cb(); });
+}
+function srsCloudPush(items, deck){
+  if(!AUTH || !items || !items.length) return;
+  deck = deck || srsDeckId;
+  if(!deck) return;
+  for(var i = 0; i < items.length; i++) _srsPushQueue[deck + '|' + items[i].id] = items[i];
+  if(_srsPushTimer) clearTimeout(_srsPushTimer);
+  _srsPushTimer = setTimeout(srsCloudFlush, 1500);
+}
+function srsCloudFlush(){
+  _srsPushTimer = 0;
+  var keys = [], byDeck = {};
+  for(var k in _srsPushQueue) keys.push(k);
+  for(var i = 0; i < keys.length; i++){
+    var it = _srsPushQueue[keys[i]], d = keys[i].split('|')[0];
+    delete _srsPushQueue[keys[i]];
+    (byDeck[d] = byDeck[d] || []).push(it);
+  }
+  for(var d in byDeck){
+    (function(deck, items){
+      apiFetch(API_BASE + '/api/srs/state', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ deck: deck, items: items })
+      }).catch(function(){});
+    })(d, byDeck[d]);
+  }
+}
 function srsCfgKey(){ return SRS_CFG_KEY + '::' + (srsDeckId || 'default'); }
 function srsCfgLoad(){
   var d = { mode:'mem', limit:20 };
@@ -4142,7 +4201,7 @@ function srsPickDeck(id){
   srsCfgLoad();
   if($('srsMode')) $('srsMode').value = srsCfg.mode;
   if($('srsLimit')) $('srsLimit').value = String(srsCfg.limit);
-  srsLoadDeck(function(){ srsQueueBuild(); });
+  srsLoadDeck(function(){ srsCloudPull(function(){ srsQueueBuild(); }); });
 }
 function srsLoadDeck(cb){
   if(srsDeck){ cb(); return; }
@@ -4300,35 +4359,69 @@ function srsSubmitSpell(){
   srsPaintMeta();
 }
 
+/* ===== FSRS-4.5（官方默认权重，目标留存 0.9）=====
+   每张卡只存两个记忆量：S 稳定性（天）/ D 难度（1-10），到期日由 S 反算。
+   评级沿用三档：again=1 / hard=2 / good=3（FSRS 的第 4 档「完全会」暂时不开放）。 */
+var FSRS_W = [0.4872,1.4003,3.7145,13.8206,5.1618,1.2298,0.8975,0.031,1.6474,0.1367,1.0461,2.1072,0.0793,0.3246,1.587,0.2272,2.8755];
+var FSRS_DR = 0.9, FSRS_F = 19 / 81, FSRS_DEC = -0.5, SRS_FIRST_CAP = 3;
+var SRS_GROWTH_CAP = 2.2, SRS_IVL_MAX = 3650;      /* 单次最多涨到 2.2 倍、间隔封顶 10 年 */
+function srsClampD(v){ return Math.max(1, Math.min(10, v)); }
+function srsFsrsR(t, sv){ if(!sv || sv <= 0) return 0; return Math.pow(1 + FSRS_F * t / sv, FSRS_DEC); }
+function srsFsrsIvl(sv){ return Math.max(1, Math.round(sv / FSRS_F * (Math.pow(FSRS_DR, 1 / FSRS_DEC) - 1))); }
+function srsFsrsSFromIvl(i){ return Math.max(0.1, FSRS_F * Math.max(1, i) / (Math.pow(FSRS_DR, 1 / FSRS_DEC) - 1)); }
+function srsDaysBetween(a, b){
+  if(!a || !b) return 0;
+  var t = (new Date(a + 'T12:00:00').getTime() - new Date(b + 'T12:00:00').getTime()) / 86400000;
+  return Math.max(0, Math.round(t));
+}
+
 function srsGrade(g){
   if(!srsCur || !srsRevealed) return;
-  var c = srsCur, id = c.id;
+  var c = srsCur, id = c.id, grade = (g === 'again') ? 1 : ((g === 'hard') ? 2 : 3);
   var st = srsState.cards[id];
-  if(!st) st = srsState.cards[id] = { i:0, e:2.5, r:0, l:0, s:'new', d:srsToday };
+  if(!st) st = srsState.cards[id] = { i:0, r:0, l:0, s:'new', d:srsToday, lr:'', S:0, D:5 };
   var wasNew = (st.s === 'new') || !st.r;
-  st.r = (st.r || 0) + 1;
-  if(g === 'again'){
-    /* 忘了：今天再来（本轮队列第 3 张后再出现），ease 降 0.2 */
-    st.l = (st.l || 0) + 1;
-    st.i = 0;
-    st.d = srsToday;
-    st.e = Math.max(1.3, (st.e || 2.5) - 0.2);
-    st.s = 'rev';
-    st.ag = (st.ag || 0) + 1;
-    if(st.ag <= 2) srsQueue.splice(Math.min(3, srsQueue.length), 0, c);
-    srsState.cnt[wasNew ? 'new' : 'rev'] = (srsState.cnt[wasNew ? 'new' : 'rev'] || 0) + 1;
-  } else if(g === 'hard'){
-    st.i = wasNew ? 1 : Math.max(1, Math.round((st.i || 1) * 1.2));
-    st.e = Math.max(1.3, (st.e || 2.5) - 0.15);
-    st.s = 'rev'; st.d = srsDayShift(st.i); st.ag = 0;
-    srsState.cnt[wasNew ? 'new' : 'rev'] = (srsState.cnt[wasNew ? 'new' : 'rev'] || 0) + 1;
-  } else {
-    st.i = wasNew ? 1 : Math.max(1, Math.round((st.i || 1) * (st.e || 2.5)));
-    st.e = Math.min(2.8, (st.e || 2.5) + 0.05);
-    st.s = 'rev'; st.d = srsDayShift(st.i); st.ag = 0;
-    srsState.cnt[wasNew ? 'new' : 'rev'] = (srsState.cnt[wasNew ? 'new' : 'rev'] || 0) + 1;
+  /* 老数据迁移：只有 i/e 的，把间隔反解成稳定性 S，难度按 5 起 */
+  if(st.S == null){
+    st.S = (st.i > 0) ? srsFsrsSFromIvl(st.i) : 0;
+    if(st.D == null) st.D = 5;
   }
+  var S = st.S || 0, D = srsClampD(st.D || 5);
+  var elapsed = st.lr ? srsDaysBetween(srsToday, st.lr) : 0;
+  /* 同一天重复评（忘了后当场再来）没有「间隔」，按目标留存处理，不然 R=0 会把稳定性算飞 */
+  var R = (S > 0 && elapsed > 0) ? srsFsrsR(elapsed, S) : FSRS_DR;
+  if(!wasNew && S > 0){
+    /* 记住过：先更新难度（含向「标准难度」回归），再算新的稳定性 */
+    var D0 = srsClampD(FSRS_W[4] - (4 - 3) * FSRS_W[5]);
+    var Dp = srsClampD(D - FSRS_W[6] * (grade - 3));
+    D = srsClampD(FSRS_W[7] * D0 + (1 - FSRS_W[7]) * Dp);
+    if(grade === 1){
+      /* 忘了：稳定性按遗忘公式大幅回撤，而不是把 ease 磨一点 */
+      S = Math.max(0.3, FSRS_W[11] * Math.pow(D, -FSRS_W[12]) * (Math.pow(S + 1, FSRS_W[13]) - 1) * Math.exp(FSRS_W[14] * (1 - R)));
+      st.l = (st.l || 0) + 1;
+    } else {
+      S = Math.max(0.3, S * (1 + Math.exp(FSRS_W[8]) * (11 - D) * Math.pow(S, -FSRS_W[9]) * (Math.exp(FSRS_W[10] * (1 - R)) - 1)));
+      S = Math.min(S, (st.S || S) * SRS_GROWTH_CAP);   /* 一次只允许涨 2.2 倍，避免长间隔滚雪球 */
+    }
+  } else {
+    /* 第一次见这张卡：S/D 由评级直接给初值 */
+    S = FSRS_W[grade - 1];
+    D = srsClampD(FSRS_W[4] - (grade - 3) * FSRS_W[5]);
+  }
+  st.S = S; st.D = srsClampD(D); st.r = (st.r || 0) + 1; st.lr = srsToday;
+  try{ delete st.e; }catch(e){}
+  if(grade === 1){
+    /* 忘了：今天再来（本轮第 3 张后重逢），S 已经回撤，明天到期 */
+    st.i = 0; st.d = srsToday; st.s = 'rev'; st.ag = (st.ag || 0) + 1;
+    if(st.ag <= 2) srsQueue.splice(Math.min(3, srsQueue.length), 0, c);
+  } else {
+    var ivl = Math.min(SRS_IVL_MAX, srsFsrsIvl(st.S));
+    if(wasNew) ivl = Math.min(ivl, SRS_FIRST_CAP);       /* 新卡首刷压到 3 天内，词表冲刺才追得上 */
+    st.i = ivl; st.d = srsDayShift(ivl); st.s = 'rev'; st.ag = 0;
+  }
+  srsState.cnt[wasNew ? 'new' : 'rev'] = (srsState.cnt[wasNew ? 'new' : 'rev'] || 0) + 1;
   srsStateSave();
+  srsCloudPush([srsPackCard(id, st)]);
   srsNext();
 }
 
@@ -4453,11 +4546,12 @@ function srsOpen(){
     srsShowDeckList();
   } else {
     srsStateLoad();
-    srsIndexLoad(function(){ srsLoadDeck(function(){ srsQueueBuild(); }); });
+    srsIndexLoad(function(){ srsLoadDeck(function(){ srsCloudPull(function(){ srsQueueBuild(); }); }); });
   }
   setTimeout(function(){ try{ el.focus(); }catch(e){} }, 60);
 }
 function srsClose(){
+  if(_srsPushTimer) srsCloudFlush();
   var el = $('srs'); if(!el) return;
   el.classList.remove('open');
   document.body.classList.remove('srs-open');

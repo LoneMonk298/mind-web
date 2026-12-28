@@ -4,6 +4,7 @@ import { q, tx, pool } from './db.js';
 import { registerObjectRoutes, logChange } from './objects.js';
 import { registerAccountRoutes, consumeInvite, INVITE_MSG } from './account.js';
 import { registerShareRoutes, ensureShareTable } from './share.js';
+import { registerSrsRoutes, ensureSrsTable } from './srs.js';
 import {
   hashPassword,
   verifyPassword,
@@ -308,6 +309,9 @@ registerAccountRoutes(app, { fail, requireUser });
 /* ---------------- 阶段4：分享（只读链接） ---------------- */
 registerShareRoutes(app, { fail, requireUser });
 
+/* ---------------- 阶段5：卡片复习进度（账号级） ---------------- */
+registerSrsRoutes(app, { fail, requireUser });
+
 /* ---------------- 启动 ---------------- */
 
 async function bootstrapAdmin() {
@@ -342,6 +346,11 @@ app.listen({ port: env.port, host: env.host })
       await ensureShareTable();
     } catch (err) {
       app.log.error(`分享表 share_links 建表失败：${err.message}（可手动执行 server/sql/share.sql）`);
+    }
+    try {
+      await ensureSrsTable();
+    } catch (err) {
+      app.log.error(`复习进度表 srs_state 建表失败：${err.message}（可手动执行 server/sql/srs.sql）`);
     }
     app.log.info(`lonemonk-api ready  http://${env.host}:${env.port}/api/health  (repo: ${REPO_ROOT})`);
   })
