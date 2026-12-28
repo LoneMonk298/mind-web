@@ -37,8 +37,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
   }
 }
 .srs, .ink, #modalWeb.dock .wv-shell{box-shadow:-12px 0 36px rgba(15,23,42,.18)}
-/* 选中节点、底部操作条浮出时，右下角的圆形「⋯」一起收起（两处功能重复，圆球又容易误触） */
-body.sel-ops .node-fab{display:none}
+/* 圆球与底部操作条同一节奏：选中节点时一起出现，退出选择后延迟 0.3s 再淡出（不是一显一隐） */
+.node-fab{opacity:0;pointer-events:none;transition:opacity .16s ease .3s}
+body.sel-ops .node-fab{opacity:1;pointer-events:auto;transition:opacity .16s ease 0s}
 .side-h{padding:16px;font-weight:700;font-size:15px;border-bottom:1px solid var(--bd);display:flex;justify-content:space-between;align-items:center}
 .side-h small{font-weight:400;color:var(--text2);font-size:11px}
 .side-list{flex:1;overflow-y:auto;padding:8px}
@@ -747,15 +748,15 @@ html.dark .s-badge.run{color:#fbbf24}
             </div>
           </div>
           <div class="mm-group">
-            <button class="mm-group-h" id="mmResetH">重置与编辑源<i class="mm-caret">▾</i></button>
+            <button class="mm-group-h" id="mmResetH">重置与编辑<i class="mm-caret">▾</i></button>
             <div class="mm-sub" id="mmResetSub">
               <button id="btnEditSrc">编辑源</button>
               <button id="btnReset">重置</button>
             </div>
           </div>
-          <button id="btnAuth" class="mm-acct" title="账号 / 云同步">登录账号</button>
         </div>
       </div>
+      <button id="btnAuth" class="ico" title="账号 / 云同步">登录账号</button>
     </div>
     <div id="map" tabindex="0"></div>
     <!-- 多选浮动条：平板空白处长按框选进入，PC 按住 Ctrl/Shift 点节点也行 -->
