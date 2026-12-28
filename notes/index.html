@@ -18,8 +18,27 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
 .sidebar.hide{margin-left:-260px}
 /* 首屏把侧栏一次性摆好再建图：不要一边播放 200ms 展开动画一边渲染整棵导图（平板首刷掉帧的主因） */
 .sidebar.no-anim{transition:none}
+.mm-group{display:flex;flex-direction:column}
+.mm-group-h{display:flex;align-items:center;width:100%;text-align:left}
+.mm-caret{margin-left:auto;font-style:normal;color:var(--text2);font-size:11px;transition:transform .15s}
+.mm-group.on .mm-caret{transform:rotate(180deg)}
+.mm-sub{display:none;flex-direction:column;gap:2px;padding:2px 0 2px 12px}
+.mm-sub.on{display:flex}
+.mm-sub button{opacity:.9}
+.mm-acct{margin-top:6px;border-top:1px solid var(--bd)!important;border-radius:0!important}
 .sb-x{display:none;flex:none;width:30px;height:30px;line-height:1;font-size:18px}
 .sb-mask{display:none}
+/* ===== 抽屉统一：卡片复习 / 手写草稿 / 网页 三套抽屉共用同一条左沿强调线 =====
+   以前只在卡片抽屉上单独调过（.srs-resizer::after 0.3），草稿抽屉没有、网页抽屉又偏亮，看着不是一套 */
+@media (pointer:coarse){
+  .ink-resizer, .srs .srs-resizer, #modalWeb.dock .wv-resizer{width:30px}
+  .ink-resizer::after, .srs .srs-resizer::after, #modalWeb.dock .wv-resizer::after{
+    background:var(--pri); opacity:.28; width:3px; left:5px;
+  }
+}
+.srs, .ink, #modalWeb.dock .wv-shell{box-shadow:-12px 0 36px rgba(15,23,42,.18)}
+/* 选中节点、底部操作条浮出时，右下角的圆形「⋯」一起收起（两处功能重复，圆球又容易误触） */
+body.sel-ops .node-fab{display:none}
 .side-h{padding:16px;font-weight:700;font-size:15px;border-bottom:1px solid var(--bd);display:flex;justify-content:space-between;align-items:center}
 .side-h small{font-weight:400;color:var(--text2);font-size:11px}
 .side-list{flex:1;overflow-y:auto;padding:8px}
@@ -617,14 +636,14 @@ html.dark .s-badge.run{color:#fbbf24}
 }
 /* 触控/窄屏：侧栏改成覆盖层，画布整宽不动，滑动走 transform（合成层），不再每帧 reflow 整张导图 */
 @media (pointer:coarse),(max-width:1180px){
-  .sidebar{position:fixed;left:0;top:0;bottom:0;z-index:41;transform:translateX(0);
+  .sidebar{position:fixed;left:0;top:var(--tbar-h,52px);bottom:0;z-index:41;transform:translateX(0);
     transition:transform .2s cubic-bezier(.22,.61,.36,1);will-change:transform;
     box-shadow:6px 0 20px rgba(15,23,42,.18)}
   .sidebar.hide{transform:translateX(-100%);margin-left:0}
   .sidebar.no-anim{transition:none}
   body.present-mode .sidebar{transform:translateX(-100%);margin-left:0}
   .sb-x{display:inline-flex;align-items:center;justify-content:center}
-  body.side-open .sb-mask{display:block;position:fixed;inset:0;z-index:40;background:transparent}
+  body.side-open .sb-mask{display:block;position:fixed;inset:var(--tbar-h,52px) 0 0 0;z-index:40;background:transparent}
 }
 @media(max-width:768px){
   .sidebar{position:absolute;z-index:40;height:100%;box-shadow:4px 0 16px #0002}   /* 40 > topbar(30)：侧栏滑出时仍盖住工具栏 */
@@ -704,7 +723,6 @@ html.dark .s-badge.run{color:#fbbf24}
       <button id="btnSrs" title="卡片复习（Anki 模式）：右侧滑出，空格翻面，1/2/3 评分">卡片</button>
       <button id="btnSyncState" class="ico sync-btn" title="同步状态：点击打开同步面板">☁<span id="syncDot" class="sync-dot"></span></button>
       <button id="btnTheme" class="ico" title="切换深色 / 浅色">☀</button>
-      <button id="btnAuth" title="账号">登录</button>
       <div class="more-wrap" id="layoutWrap">
         <button id="btnLayout" class="layout-btn" title="布局方向（下拉切换：右向 / 左向 / 双向）">右向 ▾</button>
         <div id="layoutMenu" class="more-menu layout-menu hidden">
@@ -718,16 +736,24 @@ html.dark .s-badge.run{color:#fbbf24}
         <div id="moreMenu" class="more-menu hidden">
           <button id="btnHelp">使用说明</button>
           <button id="btnRename">修改标题</button>
-          <button id="btnShare">分享（只读链接）</button>
-          <!-- 外观已移到顶部工具条 -->
-          <button id="btnMerge">合并笔记</button>
-          <button id="btnRaw">导出文本</button>
+          <button id="btnShare">只读分享</button>
           <button id="btnBackupBox" title="本地 JSON 快照（离线兜底）/ 从快照恢复 / 导出云端副本 zip">备份与恢复</button>
           <input type="file" id="bkFile" accept=".json,application/json" hidden>
-          <!-- 云同步入口已收进账号面板 -->
-          <!-- 账号已移到顶部工具条 -->
-          <button id="btnEditSrc">编辑源</button>
-          <button id="btnReset">重置</button>
+          <div class="mm-group">
+            <button class="mm-group-h" id="mmExportH">导出与合并<i class="mm-caret">▾</i></button>
+            <div class="mm-sub" id="mmExportSub">
+              <button id="btnRaw">导出文本</button>
+              <button id="btnMerge">合并笔记</button>
+            </div>
+          </div>
+          <div class="mm-group">
+            <button class="mm-group-h" id="mmResetH">重置与编辑源<i class="mm-caret">▾</i></button>
+            <div class="mm-sub" id="mmResetSub">
+              <button id="btnEditSrc">编辑源</button>
+              <button id="btnReset">重置</button>
+            </div>
+          </div>
+          <button id="btnAuth" class="mm-acct" title="账号 / 云同步">登录账号</button>
         </div>
       </div>
     </div>
@@ -1307,6 +1333,16 @@ html.dark .s-badge.run{color:#fbbf24}
   </div>
 </aside>
 
+<div class="modal" id="modalAsk" style="z-index:100001">
+  <div class="mbox" style="width:min(420px,92vw)">
+    <h3 id="askTitle">确认</h3>
+    <p id="askMsg" style="font-size:13px;line-height:1.8;white-space:pre-wrap;margin:8px 0 4px"></p>
+    <div class="row" style="margin-top:12px">
+      <button id="askNo">取消</button>
+      <button class="pri" id="askYes">确定</button>
+    </div>
+  </div>
+</div>
 <div class="modal" id="modalMerge">
   <div class="mbox" style="max-width:560px">
     <h3>合并笔记</h3>
@@ -2122,6 +2158,12 @@ function dataUrlToBlob(u){
 }
 /* mmimg 引用 → 可显示的 src：命中缓存直接给 objectURL，否则占位并异步加载后回填 */
 var PLACEHOLDER_IMG = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+/* 图片只在本机 / 云端没拉到时，给一块能认出来的小横条（以前是纯白占位，看着像节点坏了） */
+var MISS_IMG = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="220" height="56"><rect width="220" height="56" rx="8" fill="#f1f5f9" stroke="#e2e8f0"/>' +
+  '<text x="110" y="25" font-size="12" fill="#94a3b8" text-anchor="middle" font-family="-apple-system,sans-serif">图片未在本机</text>' +
+  '<text x="110" y="41" font-size="11" fill="#cbd5e1" text-anchor="middle" font-family="-apple-system,sans-serif">同步后可再拉一次</text></svg>');
+var _imgMiss = {};
 var _imgUrlCache = {}, _imgPending = {}, _hydrateRaf = 0;
 function mmImgSrc(id){
   if(_imgUrlCache[id]) return _imgUrlCache[id];
@@ -2144,26 +2186,54 @@ function fetchImgFromCloud(id){
   apiFetch(SYNC_URL.replace('/notes/sync','/notes/img/')+encodeURIComponent(id))
     .then(function(r){ return r.ok ? r.json() : null; })
     .then(function(j){
-      if(!j || !j.base64) return;
+      if(!j || !j.base64){ _imgMiss[id] = 1; scheduleHydrate(); return; }
       var blob = base64ToBlob(j.base64);
       if(!blob) return;
       imgStorePut(id, blob, function(){
         try{ _imgUrlCache[id] = URL.createObjectURL(blob); }catch(e){ return; }
         scheduleHydrate();
       });
-    }).catch(function(){});
+    }).catch(function(){ _imgMiss[id] = 1; scheduleHydrate(); });
 }
 function scheduleHydrate(){
   if(_hydrateRaf) return;
   var raf = window.requestAnimationFrame || function(f){ return setTimeout(f, 16); };
   _hydrateRaf = raf(function(){ _hydrateRaf = 0; hydrateImages(); });
 }
+/* 点「图片未在本机」的小条就重拉一次：清掉失败标记与重试锁，再走一遍本地/云端取图 */
+document.addEventListener('click', function(ev){
+  var im = ev.target;
+  if(!im || im.tagName !== 'IMG' || im.getAttribute('data-mmimg') == null) return;
+  var id = im.getAttribute('data-mmimg');
+  if(!id) return;
+  if(im.getAttribute('data-mmmiss') !== '1') return;
+  ev.preventDefault(); ev.stopPropagation();
+  delete _imgMiss[id]; delete _imgCloudTry[id]; delete _imgPending[id];
+  try{ delete _imgUrlCache[id]; }catch(e){}
+  imgStoreGet(id, function(blob){
+    if(blob){
+      try{ _imgUrlCache[id] = URL.createObjectURL(blob); }catch(e){}
+      im.removeAttribute('data-mmmiss');
+      scheduleHydrate();
+    }else{
+      fetchImgFromCloud(id);
+      setTimeout(scheduleHydrate, 600);
+    }
+  });
+  setStatus('正在重新拉取这张图…', false);
+}, true);
+
 function hydrateImages(){
   var imgs = document.querySelectorAll('img[data-mmimg]');
   for(var i=0;i<imgs.length;i++){
     var id = imgs[i].getAttribute('data-mmimg');
     var u = id && _imgUrlCache[id];
     if(u && imgs[i].getAttribute('src') !== u) imgs[i].setAttribute('src', u);
+    else if(id && !u && _imgMiss[id] && imgs[i].getAttribute('data-mmmiss') !== '1'){
+      imgs[i].setAttribute('data-mmmiss', '1');
+      imgs[i].setAttribute('src', MISS_IMG);
+      imgs[i].setAttribute('title', '这张图不在本机（等同步拉下来再刷新）');
+    }
   }
 }
 /* 打开笔记前把本篇所有图片一次性读进来：渲染时缓存已热，不会出现占位图/白框 */
@@ -5998,6 +6068,7 @@ function exitMsel(){
 var nodeOpsTarget = null, nodeOpsTimer = 0;
 function hideNodeOps(){
   var b = $('nodeOps'); if(b) b.classList.add('hidden');
+  try{ document.body.classList.remove('sel-ops'); }catch(e){}
   nodeOpsTarget = null;
 }
 /* 有没有「真正挡住画布」的弹窗。
@@ -6021,6 +6092,7 @@ function refreshNodeOps(){
   if(!single || !curNote || modalOpen || present.on){ hideNodeOps(); return; }
   nodeOpsTarget = els[0];
   bar.classList.remove('hidden');
+  document.body.classList.add('sel-ops');
   var isRoot = !els[0].nodeObj.parent;
   var d = $('noDel'); if(d) d.disabled = isRoot;
   var s = $('noSib'); if(s) s.disabled = isRoot;
@@ -6690,14 +6762,15 @@ function inkDelPage(){
     onInkChange();
     return;
   }
-  if(!confirm('删掉第 '+(inkPageIdx+1)+' 页？这一页的笔迹会一起没掉')) return;
-  delete inkSelMap[inkPageIdx];
-  inkSelShift(inkPageIdx+1, -1);
-  inkCrossUndo=null;
-  inkPages.splice(inkPageIdx,1);
-  inkLoadPage(Math.min(inkPageIdx, inkPages.length-1));
-  onInkChange();
-  setStatus('删掉了一页', true);
+  appConfirm('删掉第 '+(inkPageIdx+1)+' 页？这一页的笔迹会一起没掉', function(){
+    delete inkSelMap[inkPageIdx];
+    inkSelShift(inkPageIdx+1, -1);
+    inkCrossUndo=null;
+    inkPages.splice(inkPageIdx,1);
+    inkLoadPage(Math.min(inkPageIdx, inkPages.length-1));
+    onInkChange();
+    setStatus('删掉了一页', true);
+  }, '删掉', '删除这一页');
 }
 function inkPageUI(){
   if($('inkPnum')) $('inkPnum').textContent = (inkPageIdx+1)+'/'+inkPages.length;
@@ -6947,8 +7020,7 @@ function bindInkDock(){
   $('inkRedo').onclick=function(){ if(ink) ink.redo(); };
   $('inkClear').onclick=function(){
     if(!ink||!ink.strokeCount()) return;
-    if(!confirm('清空这一页的手写？（可以撤销）')) return;
-    ink.clear();
+    appConfirm('清空这一页的手写？（可以撤销）', function(){ ink.clear(); }, '清空', '清空这一页');
   };
   $('inkPen').onclick=function(){
     inkCfgLoad(); inkCfg.penOnly=!inkCfg.penOnly; inkCfgSave();
@@ -8784,6 +8856,26 @@ async function shareCurrentNote(){
   }
 }
 /* 分享链接列表：只显示自己的，带到期日与剩余天数，可复制/撤回 */
+/* 应用内确认框：替代 window.confirm。
+   平板上 confirm/alert 会打断全屏（草稿抽屉里删页、清空一按就掉全屏），这里用页面内的弹窗 */
+function appConfirm(msg, onOk, okText, title){
+  var m = $('modalAsk');
+  if(!m){ try{ if(window.confirm(msg)) onOk && onOk(); }catch(e){} return; }
+  $('askMsg').textContent = String(msg == null ? '' : msg);
+  $('askTitle').textContent = title || '确认';
+  $('askYes').textContent = okText || '确定';
+  m.classList.add('show');
+  var done = false;
+  function close(v){
+    if(done) return; done = true;
+    m.classList.remove('show');
+    $('askYes').onclick = null; $('askNo').onclick = null; m.onclick = null;
+    if(v && onOk) setTimeout(onOk, 0);
+  }
+  $('askYes').onclick = function(){ close(true); };
+  $('askNo').onclick = function(){ close(false); };
+  m.onclick = function(e){ if(e.target === m) close(false); };
+}
 function shareDayLeft(dayStr){
   if(!dayStr) return null;
   var p = String(dayStr).split('-');
@@ -10372,9 +10464,33 @@ function initUiShell(){
     }
   }catch(e){}
 
+  /* 顶栏高度写进 --tbar-h：触控模式下侧栏从顶栏下面开始，不再把 ☰ 和搜索一起盖住 */
+  try{
+    var syncTbarH = function(){
+      var tb = document.querySelector('.topbar');
+      var h = tb ? Math.round(tb.getBoundingClientRect().height) : 52;
+      document.documentElement.style.setProperty('--tbar-h', h + 'px');
+    };
+    syncTbarH();
+    window.addEventListener('resize', function(){ setTimeout(syncTbarH, 60); });
+    window.addEventListener('orientationchange', function(){ setTimeout(syncTbarH, 200); });
+  }catch(e){}
+
   var sbC = document.getElementById('sbClose'), sbM = document.getElementById('sbMask');
   if(sbC && !sbC._sb){ sbC._sb = 1; sbC.addEventListener('click', function(){ if(_sb2) _sb2.classList.add('hide'); }); }
   if(sbM && !sbM._sb){ sbM._sb = 1; sbM.addEventListener('click', function(){ if(_sb2) _sb2.classList.add('hide'); }); }
+
+  function wireMMGroup(hid, sid){
+    var h = document.getElementById(hid), s = document.getElementById(sid);
+    if(!h || !s) return;
+    h.addEventListener('click', function(ev){
+      ev.stopPropagation();
+      var on = s.classList.toggle('on');
+      var g = h.parentNode; if(g) g.classList.toggle('on', on);
+    });
+  }
+  wireMMGroup('mmExportH','mmExportSub');
+  wireMMGroup('mmResetH','mmResetSub');
 
   var ACT = { expandAll:'btnExpandAll', collapseAll:'btnCollapseAll', zoomIn:'btnZoomIn', zoomOut:'btnZoomOut', fit:'btnFit', focus:'btnFocus', present:'btnPresent' };
   function fire(id){ var b = document.getElementById(id); if(b) b.click(); }
