@@ -1319,11 +1319,12 @@ html.dark .s-badge.run{color:#fbbf24}
 <style id="uiShellCss">
 /* ===== UI 重组：左上视图栏 + 右下节点工具条（全部走主题变量，浅色/深色自动跟随） ===== */
 .hide-in-bar{display:none !important;}
-.view-rail{position:fixed;z-index:133;display:flex;flex-direction:column;gap:4px;padding:6px;
+.view-rail{position:fixed;z-index:133;left:74px;top:66px;display:flex;flex-direction:column;gap:4px;padding:6px;
   width:52px;box-sizing:border-box;background:var(--card);border:1px solid var(--bd);
   border-radius:12px;box-shadow:0 6px 18px rgba(15,23,42,.12);
   transition:width .16s ease,padding .16s ease;}
 .view-rail.collapsed{width:32px;padding:4px 3px;}
+body.side-open .view-rail{left:334px;}
 .view-rail.collapsed .vr-seg,.view-rail.collapsed .vr-btn,.view-rail.collapsed .vr-hr{display:none;}
 .vr-toggle{border:0;background:none;color:var(--text2);font-size:13px;line-height:1;padding:3px 0;cursor:pointer;width:100%;}
 .vr-seg{display:flex;flex-direction:column;gap:3px;}
@@ -10246,43 +10247,16 @@ function initUiShell(){
   var mapEl = document.getElementById('map');
   if(!rail || !mapEl) return;
 
-  /* 视图栏贴住画布左上角（侧栏收展、全屏、窗口缩放都会重算） */
-  var lastLeft = -1, lastTop = -1;
-  function placeRail(){
-    var r = mapEl.getBoundingClientRect();
-    if(!r.width || !r.height) return;   /* 大纲模式画布隐藏时保持上次位置 */
-    var L = Math.round(r.left + 8);
-    try{   /* 笔记侧栏是绝对定位的抽屉，展开时盖住画布左侧，视图栏要推到它右边，别压在笔记列表上 */
-      var sb = document.querySelector('.sidebar');
-      if(sb && !/\bhide\b/.test(sb.className)){ var sr = sb.getBoundingClientRect();
-        if(sr.width > 0 && sr.right > r.left && sr.right < r.left + r.width) L = Math.round(sr.right + 8); }
-    }catch(e){}
-    var T = Math.round(r.top + 58);   /* 58 让开库自带的浮动工具条 */
-    try{   /* 库自带的左上竖排工具条（加同级/加子节点）就在这个位置，撞上就整条挪到它下面 */
-      var ltb = document.querySelector('.mind-elixir-toolbar.lt');
-      if(ltb){ var lr = ltb.getBoundingClientRect();
-        if(lr.width > 0 && L < lr.right + 8 && T < lr.bottom + 8) T = Math.round(lr.bottom + 12); }
-    }catch(e){}
-    if(L === lastLeft && T === lastTop) return;
-    lastLeft = L; lastTop = T;
-    rail.style.left = L + 'px'; rail.style.top = T + 'px';
-  }
-  placeRail();
-  /* 库自带的工具条是异步渲染出来的，首帧量不到它的高度，过一会儿再摆两次 */
-  setTimeout(placeRail, 260); setTimeout(placeRail, 900);
-  window.addEventListener('resize', placeRail);
-  window.addEventListener('scroll', placeRail, { passive: true });   /* 页面可滚动，固定定位要跟着画布走 */
-  /* 所有重摆合并到一帧，别每来一个事件就量一次布局（侧栏开合已经没有动画，只需要摆一次） */
-  var _railRaf = 0;
-  function placeRailSoon(){
-    if(_railRaf) return;
-    _railRaf = requestAnimationFrame(function(){ _railRaf = 0; try{ placeRail(); }catch(e){} });
-  }
+  /* 视图栏位置交给 CSS：侧栏宽度是常量 260px，只用一个 body.side-open 类切换左右位置。
+     不再每帧 / 每次事件量 getBoundingClientRect —— 之前「视图栏跟着侧栏跑、收起后停在画布中间」都是这种 JS 测位置造成的 */
   try{
     var _sb2 = document.querySelector('.sidebar');
+    function syncRailSide(){
+      try{ document.body.classList.toggle('side-open', !!_sb2 && !/\bhide\b/.test(_sb2.className)); }catch(e){}
+    }
+    syncRailSide();
     if(_sb2 && window.MutationObserver){
-      var _mo = new MutationObserver(placeRailSoon);
-      _mo.observe(_sb2, { attributes:true, attributeFilter:['class'] });
+      new MutationObserver(function(){ syncRailSide(); }).observe(_sb2, { attributes:true, attributeFilter:['class'] });
     }
   }catch(e){}
 
