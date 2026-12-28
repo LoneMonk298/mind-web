@@ -157,11 +157,14 @@ body.present-mode .status{display:none}
 .topbar{height:52px;background:var(--card);border-bottom:1px solid var(--bd);display:flex;align-items:center;gap:8px;padding:0 14px;flex:none;position:relative;z-index:30}
 .topbar .t{font-weight:600;font-size:14px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 button{font-family:inherit;font-size:12.5px;padding:7px 12px;border-radius:7px;border:1px solid var(--bd);background:var(--card);color:var(--text);cursor:pointer}
-button:hover{border-color:var(--pri);color:var(--pri)}
 button.pri{background:var(--pri);color:#fff;border-color:var(--pri)}
-button.pri:hover{opacity:.9;color:#fff}
 button.ok{background:var(--ok);color:#fff;border-color:var(--ok)}
-button.ok:hover{opacity:.9;color:#fff}
+/* hover 只给真有鼠标的设备：触屏上 :hover 会粘住，点完边框一直亮着紫边 */
+@media (hover:hover){
+  button:hover{border-color:var(--pri);color:var(--pri)}
+  button.pri:hover{opacity:.9;color:#fff}
+  button.ok:hover{opacity:.9;color:#fff}
+}
 .ico{padding:7px 10px;font-size:15px}
 #find{padding:6px 10px;border:1px solid var(--bd);border-radius:7px;background:var(--bg);color:var(--text);font-size:12.5px;font-family:inherit;width:140px}
 #map{flex:1;min-height:0;background:var(--bg);position:relative}/* 让库的浮动工具栏以画布为锚点，抽屉展开时跟着缩 */
@@ -454,7 +457,9 @@ body.fs-on .topbar{height:46px}
 .srs-wbadge.show{opacity:1}
 .srs-bar{display:flex;align-items:center;gap:8px;padding:12px 14px 10px;border-bottom:1px solid var(--bd);flex:none}
 .srs-title{font-size:14px;font-weight:600;color:var(--text);white-space:nowrap}
-.srs-sub{flex:1;min-width:0;font-size:11.5px;color:var(--text2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.srs-sub{flex:1;min-width:0;font-size:11.5px;color:var(--text2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  border:0;background:transparent;padding:0;text-align:left;cursor:pointer;font-family:inherit}
+@media (hover:hover){.srs-sub:hover{color:var(--pri);text-decoration:underline}}
 .srs-btn{padding:5px 11px;border:1px solid var(--bd);border-radius:7px;background:var(--bg);color:var(--text);font-size:12px;cursor:pointer;white-space:nowrap}
 .srs-btn:hover{border-color:var(--text2)}
 .srs-prog{height:3px;background:var(--bd);flex:none;overflow:hidden}
@@ -492,6 +497,15 @@ body.fs-on .topbar{height:46px}
 .srs-done{text-align:center;color:var(--text2);font-size:13.5px;line-height:2}
 .srs-done b{display:block;font-size:32px;color:var(--pri);margin-bottom:6px}
 .srs-loading{text-align:center;color:var(--text2);font-size:13px;padding:30px 0}
+/* 卡组列表：抽屉打开先选卡组 */
+.srs-dlist{width:100%;align-self:stretch}
+.srs-dl{display:flex;flex-direction:column;gap:8px}
+.srs-dl-hint{font-size:12.5px;color:var(--text2);line-height:1.8;margin-bottom:10px}
+.srs-dl-item{display:flex;flex-direction:column;gap:3px;width:100%;padding:12px 14px;border:1px solid var(--bd);border-radius:12px;background:var(--card);text-align:left;cursor:pointer;font-family:inherit}
+.srs-dl-item:active{background:rgba(102,126,234,.1)}
+.srs-dl-name{font-size:14.5px;font-weight:600;color:var(--text)}
+.srs-dl-meta{font-size:12px;color:var(--text2)}
+.srs-dl-due{font-size:12px;color:var(--pri);font-variant-numeric:tabular-nums}
 /* 合并笔记弹窗（注意：.mbox label 有 display:block/margin，这里用 .mbox .mg-row 提高优先级覆盖） */
 .mg-list{max-height:46vh;overflow-y:auto;border:1px solid var(--bd);border-radius:8px;margin-top:6px}
 .mbox .mg-row{display:flex;align-items:center;gap:12px;padding:11px 13px;margin:0;border-bottom:1px solid var(--bd);font-size:13px;color:var(--text);cursor:pointer}
@@ -1215,7 +1229,7 @@ html.dark .s-badge.run{color:#fbbf24}
   <div class="srs-wbadge" id="srsWBadge"></div>
   <div class="srs-bar">
     <span class="srs-title">卡片复习</span>
-    <span class="srs-sub" id="srsSub">英语二主题词 · 3天冲刺</span>
+    <button class="srs-sub" id="srsSub" title="切换卡组">英语二主题词 · 3天冲刺</button>
     <button class="srs-btn" id="srsClose" title="收起（Esc）">收起 ›</button>
   </div>
   <div class="srs-prog"><i id="srsProgBar"></i></div>
@@ -1235,6 +1249,7 @@ html.dark .s-badge.run{color:#fbbf24}
     </select>
   </div>
   <div class="srs-stage">
+    <div class="srs-dlist hidden" id="srsDeckList"></div>
     <div class="srs-loading hidden" id="srsLoading"></div>
     <div class="srs-card" id="srsCard">
       <div class="srs-tag" id="srsTag"></div>
@@ -1310,7 +1325,7 @@ html.dark .s-badge.run{color:#fbbf24}
 .vr-segbtn.on{background:var(--pri);border-color:var(--pri);color:#fff;font-weight:600;}
 .vr-btn{border:1px solid var(--bd);background:transparent;color:var(--text);
   width:100%;height:32px;border-radius:7px;font-size:14px;line-height:1;cursor:pointer;}
-.vr-btn:hover{background:rgba(102,126,234,.14);border-color:var(--pri);color:var(--pri);}
+@media (hover:hover){.vr-btn:hover{background:rgba(102,126,234,.14);border-color:var(--pri);color:var(--pri);}}
 .vr-btn.on{background:var(--pri);border-color:var(--pri);color:#fff;}
 .vr-hr{height:1px;background:var(--bd);margin:2px 0;}
 .node-fab{position:fixed;right:16px;bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:133;
@@ -1321,10 +1336,10 @@ html.dark .s-badge.run{color:#fbbf24}
 .node-fab.open .fab-panel{opacity:1;transform:none;pointer-events:auto;}
 .fab-act{min-width:92px;height:34px;padding:0 11px;text-align:left;white-space:nowrap;
   background:transparent;border:1px solid var(--bd);color:var(--text);border-radius:8px;font-size:13px;cursor:pointer;}
-.fab-act:hover{background:rgba(102,126,234,.14);border-color:var(--pri);color:var(--pri);}
+@media (hover:hover){.fab-act:hover{background:rgba(102,126,234,.14);border-color:var(--pri);color:var(--pri);}}
 .fab-main{width:40px;height:40px;border-radius:50%;border:1px solid var(--bd);background:var(--card);
   color:var(--text);font-size:16px;line-height:1;cursor:pointer;box-shadow:0 8px 20px rgba(15,23,42,.16);}
-.fab-main:hover{border-color:var(--pri);color:var(--pri);}
+@media (hover:hover){.fab-main:hover{border-color:var(--pri);color:var(--pri);}}
 .node-fab.open .fab-main{background:var(--pri);border-color:var(--pri);color:#fff;}
 body.present-mode .view-rail,body.present-mode .node-fab,
 body.ink-open .node-fab,body.srs-open .node-fab{display:none;}
@@ -2848,8 +2863,7 @@ function setAllExpanded(val){
   setStatus(mind.isFocusMode
     ? (val ? '已展开聚焦内全部节点' : '已折叠聚焦内全部节点')
     : (val ? '已展开全部' : '已折叠全部'), true);
-  setZoom(1);
-  setTimeout(fitView, 80);
+  setTimeout(fitView, 60);
 }
 
 /* 适配视图：把当前可见节点的包围盒缩放到视口并居中
@@ -2865,8 +2879,10 @@ function fitView(){
     if(!cw || !ch) return;
 
     /* 关掉 transform 过渡，否则测量拿到的是动画中间态 */
-    var oldTrans = cv.style.transition;
+    var oldTrans = cv.style.transition, oldVis = cv.style.visibility;
     cv.style.transition = 'none';
+    /* 量尺寸时先藏起来：不然会闪一帧「放大到 1:1」的样子，看着像先聚焦到中心父节点 */
+    cv.style.visibility = 'hidden';
 
     /* 1) 回到 1:1，测真实布局坐标 */
     mind.scale(1);
@@ -2885,7 +2901,7 @@ function fitView(){
       if(x1 + r.width  > maxX) maxX = x1 + r.width;
       if(y1 + r.height > maxY) maxY = y1 + r.height;
     }
-    if(!cnt){ cv.style.transition = oldTrans; return; }
+    if(!cnt){ cv.style.transition = oldTrans; cv.style.visibility = oldVis; return; }
 
     /* 2) 算目标缩放 */
     var bw = Math.max(1, maxX-minX), bh = Math.max(1, maxY-minY);
@@ -2901,6 +2917,7 @@ function fitView(){
     ct.scrollTop  = O + (cy - O) * v - ch/2;
 
     cv.style.transition = oldTrans;
+    cv.style.visibility = oldVis;
     var z = $('zoomVal'); if(z) z.textContent = Math.round(v*100) + '%';
   }catch(e){}
 }
@@ -3981,13 +3998,18 @@ function closeWebview(){
    排期：日粒度 SM-2 简化版。每张卡记 due(YYYY-MM-DD) / ivl(天) / ease / reps / lapses，
          状态写 localStorage：mm_srs_state_v1；卡型与新卡上限写 mm_srs_cfg_v1
    形态：右侧贴边抽屉（和网页抽屉同一套拖宽手感），左侧导图仍可操作 */
-var SRS_URL = 'cards/yy2-english2.json';
-var SRS_STATE_KEY = 'mm_srs_state_v1';
+var SRS_INDEX_URL = 'cards/index.json';        /* 卡组清单：id / file / name / count */
+var SRS_DEFAULT_DECK = 'yy2-english2';         /* 旧版唯一卡组，用来迁移旧进度 */
+var SRS_LEGACY_KEY = 'mm_srs_state_v1';        /* 旧版单卡组的进度键，只读一次搬走 */
 var SRS_CFG_KEY = 'mm_srs_cfg_v1';
 var SRS_W_KEY = 'mm_srs_w';
+var SRS_DECK_KEY = 'mm_srs_deck_v1';           /* 上次打开的卡组 id */
 var srsDeck = null, srsQueue = [], srsCur = null, srsRevealed = false;
 var srsState = null, srsCfg = null, srsToday = '', srsStartN = 0;
+var srsDeckId = '', srsIndex = null;
 var _srsSaveTimer = 0;
+/* 每个卡组一份进度：mm_srs_state_v1::<deckId> */
+function srsStateKey(id){ return SRS_LEGACY_KEY + '::' + (id || srsDeckId || 'default'); }
 
 function srsTodayStr(){
   var d = new Date(), m = d.getMonth() + 1, dd = d.getDate();
@@ -4001,8 +4023,15 @@ function srsDayShift(n){
   return d.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (dd < 10 ? '0' : '') + dd;
 }
 function srsStateLoad(){
-  var s = null;
-  try{ s = JSON.parse(localStorage.getItem(SRS_STATE_KEY) || 'null'); }catch(e){}
+  var s = null, key = srsStateKey();
+  try{ s = JSON.parse(localStorage.getItem(key) || 'null'); }catch(e){}
+  /* 第一次进默认卡组：把旧版单卡组的进度搬过来 */
+  if(!s && srsDeckId === SRS_DEFAULT_DECK){
+    try{
+      var old = JSON.parse(localStorage.getItem(SRS_LEGACY_KEY) || 'null');
+      if(old && old.cards){ s = old; localStorage.setItem(key, JSON.stringify(old)); }
+    }catch(e){}
+  }
   if(!s || !s.cards) s = { v:1, cards:{}, day:'', cnt:{ new:0, rev:0 } };
   if(!s.cnt) s.cnt = { new:0, rev:0 };
   srsState = s;
@@ -4013,7 +4042,7 @@ function srsStateSave(){
   if(_srsSaveTimer) clearTimeout(_srsSaveTimer);
   _srsSaveTimer = setTimeout(function(){
     _srsSaveTimer = 0;
-    try{ localStorage.setItem(SRS_STATE_KEY, JSON.stringify(srsState)); }catch(e){}
+    try{ localStorage.setItem(srsStateKey(), JSON.stringify(srsState)); }catch(e){}
   }, 240);
 }
 function srsCfgLoad(){
@@ -4026,21 +4055,105 @@ function srsCfgLoad(){
 }
 function srsCfgSave(){ try{ localStorage.setItem(SRS_CFG_KEY, JSON.stringify(srsCfg)); }catch(e){} }
 
+function srsDeckEntry(id){
+  var list = (srsIndex && srsIndex.decks) || [];
+  for(var i = 0; i < list.length; i++) if(list[i].id === id) return list[i];
+  return null;
+}
+/* 只读本地排期算「今日到期」，不下载卡组本体，列表才开得快 */
+function srsDeckDue(id){
+  var st = null;
+  try{ st = JSON.parse(localStorage.getItem(srsStateKey(id)) || 'null'); }catch(e){}
+  var due = 0, seen = 0, today = srsTodayStr();
+  if(st && st.cards){
+    for(var k in st.cards){
+      var c = st.cards[k];
+      if(!c || !c.s || c.s === 'new' || !c.r) continue;
+      seen++;
+      if(c.d && c.d <= today) due++;
+    }
+  }
+  return { due: due, seen: seen };
+}
+function srsIndexLoad(cb){
+  if(srsIndex){ cb(); return; }
+  var xhr = new XMLHttpRequest();
+  xhr.open('GET', SRS_INDEX_URL + '?v=' + Date.now(), true);
+  xhr.onload = function(){
+    var d = null;
+    try{ d = JSON.parse(xhr.responseText); }catch(e){}
+    srsIndex = (d && d.decks && d.decks.length) ? d : { decks: [] };
+    cb();
+  };
+  xhr.onerror = function(){ srsIndex = { decks: [] }; cb(); };
+  xhr.send();
+}
+/* 抽屉里的卡组列表：点一项进入该卡组 */
+function srsShowDeckList(){
+  srsDeckId = ''; srsDeck = null; srsCur = null; srsQueue = []; srsRevealed = false;
+  var dl = $('srsDeckList'); if(!dl) return;
+  $('srsCard').classList.add('hidden');
+  $('srsDone').classList.add('hidden');
+  $('srsShow').classList.add('hidden');
+  $('srsTip').classList.add('hidden');
+  $('srsGrades').classList.add('hidden');
+  if($('srsLoading')) $('srsLoading').classList.add('hidden');
+  if($('srsProgBar')) $('srsProgBar').style.width = '0%';
+  if($('srsCounter')) $('srsCounter').textContent = '—';
+  if($('srsSub')) $('srsSub').textContent = '选择卡组';
+  dl.classList.remove('hidden');
+  dl.innerHTML = '<div class="srs-dl-hint">正在读取卡组清单…</div>';
+  srsIndexLoad(function(){
+    var list = (srsIndex && srsIndex.decks) || [];
+    if(!list.length){
+      dl.innerHTML = '<div class="srs-dl-hint">还没有卡组。<br>把导出的 JSON 放到 <code>notes/cards/</code>，并在 <code>cards/index.json</code> 里登记一行。</div>';
+      return;
+    }
+    var h = '<div class="srs-dl-hint">选一个卡组开始复习</div><div class="srs-dl">';
+    for(var i = 0; i < list.length; i++){
+      var d = list[i], due = srsDeckDue(d.id);
+      h += '<button class="srs-dl-item" data-deck="' + escapeHtml(d.id || '') + '">' +
+           '<span class="srs-dl-name">' + escapeHtml(d.name || d.id || '') + '</span>' +
+           '<span class="srs-dl-meta">' + (d.count ? d.count + ' 张' : '') + (d.note ? ' · ' + escapeHtml(d.note) : '') + '</span>' +
+           '<span class="srs-dl-due">今日到期 <b>' + due.due + '</b> · 已学 ' + due.seen + '</span>' +
+           '</button>';
+    }
+    dl.innerHTML = h + '</div>';
+  });
+}
+function srsPickDeck(id){
+  if(!id) return;
+  srsDeckId = id;
+  try{ localStorage.setItem(SRS_DECK_KEY, id); }catch(e){}
+  srsDeck = null;
+  var dl = $('srsDeckList');
+  if(dl){ dl.classList.add('hidden'); dl.innerHTML = ''; }
+  srsStateLoad();
+  srsCfgLoad();
+  if($('srsMode')) $('srsMode').value = srsCfg.mode;
+  if($('srsLimit')) $('srsLimit').value = String(srsCfg.limit);
+  srsLoadDeck(function(){ srsQueueBuild(); });
+}
 function srsLoadDeck(cb){
   if(srsDeck){ cb(); return; }
+  var entry = srsDeckEntry(srsDeckId);
+  var file = (entry && entry.file) ? entry.file : (srsDeckId || SRS_DEFAULT_DECK) + '.json';
   srsLoadingShow('正在加载卡组…');
   var xhr = new XMLHttpRequest();
-  xhr.open('GET', SRS_URL + '?v=1', true);
+  xhr.open('GET', 'cards/' + file + '?v=' + Date.now(), true);
   xhr.onload = function(){
     var d = null;
     if(xhr.status >= 200 && xhr.status < 300){ try{ d = JSON.parse(xhr.responseText); }catch(e){} }
     if(!d || !d.cards || !d.cards.length){
-      srsLoadingShow('卡组加载失败：cards/yy2-english2.json 没取到或格式不对');
+      srsLoadingShow('');
+      setStatus('卡组加载失败：cards/' + file + ' 没取到或格式不对', true);
+      srsShowDeckList();
       return;
     }
     srsDeck = d;
+    if(!srsDeckId) srsDeckId = d.deck || SRS_DEFAULT_DECK;
     srsLoadingShow('');
-    if(d.name) $('srsSub').textContent = d.name;
+    if(d.name && $('srsSub')) $('srsSub').textContent = d.name;
     cb();
   };
   xhr.onerror = function(){ srsLoadingShow('卡组加载失败（网络 / 部署里缺文件）'); };
@@ -4316,11 +4429,16 @@ function srsOpen(){
   el.classList.add('open');
   srsApplyWidth();
   srsBindResize();
-  srsStateLoad();
   srsCfgLoad();
   $('srsMode').value = srsCfg.mode;
   $('srsLimit').value = String(srsCfg.limit);
-  srsLoadDeck(function(){ srsQueueBuild(); });
+  if(!srsDeckId){ try{ srsDeckId = localStorage.getItem(SRS_DECK_KEY) || ''; }catch(e){} }
+  if(!srsDeckId){
+    srsShowDeckList();
+  } else {
+    srsStateLoad();
+    srsIndexLoad(function(){ srsLoadDeck(function(){ srsQueueBuild(); }); });
+  }
   setTimeout(function(){ try{ el.focus(); }catch(e){} }, 60);
 }
 function srsClose(){
@@ -4370,6 +4488,13 @@ document.addEventListener('keydown', srsOnKey, true);
     var t = e.target;
     while(t && t !== gs && !(t.getAttribute && t.getAttribute('data-g'))) t = t.parentElement;
     if(t && t.getAttribute){ var g = t.getAttribute('data-g'); if(g) srsGrade(g); }
+  });
+  var sb = $('srsSub');
+  if(sb) sb.addEventListener('click', function(){ srsShowDeckList(); });
+  var dlist = $('srsDeckList');
+  if(dlist) dlist.addEventListener('click', function(e){
+    var t = e.target.closest ? e.target.closest('[data-deck]') : null;
+    if(t) srsPickDeck(t.getAttribute('data-deck'));
   });
   var md = $('srsMode');
   if(md) md.addEventListener('change', function(){
