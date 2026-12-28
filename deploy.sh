@@ -32,8 +32,13 @@ mkdir -p "$SITE_DIR/notes" "$SITE_DIR/shared"
 # --delete 让站点和仓库完全一致（改名的旧文件不会残留），但保留 *.bak 备份；kejian 不进站点
 rsync -a --delete --exclude '*.bak*' --exclude '*.tmp' --exclude 'kejian' notes/  "$SITE_DIR/notes/"
 rsync -a --delete --exclude '*.bak*' --exclude '*.tmp' --exclude 'kejian' shared/ "$SITE_DIR/shared/"
-echo -n "  index.html 里 btnSyncState 出现次数: "
-grep -c 'btnSyncState' "$SITE_DIR/notes/index.html" || true
+echo -n "  app.js 里 btnSyncState 出现次数: "
+grep -c 'btnSyncState' "$SITE_DIR/notes/app.js" || true
+
+# 静态缓存规则：index.html 回源校验，带 ?v= 的 js/css/vendor 给一年 immutable。
+# 幂等、带备份，nginx -t 不通过自动回滚；找不到配置就跳过，不影响部署。
+echo "[2.5/4] 应用静态缓存规则…"
+bash "$REPO_DIR/deploy/apply-nginx-cache.sh" || echo "  ! 缓存规则未应用（不影响站点）"
 
 # server/ 有改动就自动部署后端，省得改一次后端还得手动重启
 API_CHANGED=0

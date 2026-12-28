@@ -337,7 +337,9 @@ IndexedDB（mm-imgs / imgs，keyPath=id）:
 
 ```
 docs/public/notes/
-├── index.html                  # 主页面（解析器 + UI + 同步）
+├── index.html                  # 主页面骨架（~41KB，只留结构 + 引用）
+├── app.js                      # 全部业务逻辑（解析器 + UI + 同步），引用带 ?v=
+├── app.css                     # 全部样式，引用带 ?v=
 ├── README.md                   # 本文档
 └── vendor/
     ├── mind-elixir.global.js   # 思维导图引擎（官方构建，未修改）
@@ -347,6 +349,15 @@ docs/public/notes/
         ├── katex.min.css
         └── fonts/*.woff2       # 20 个字体文件
 ```
+
+### 静态资源与缓存（2026-12-28 起）
+
+- **单文件已拆分**：原来是 523KB 的 `index.html`（内联 CSS + 内联 JS）。现在拆成 `app.js`（业务逻辑）与 `app.css`（样式），`index.html` 只剩约 41KB 骨架。以后改代码改这两个文件，不要再往 `index.html` 里塞内联大块。
+- **引用都带 `?v=<内容hash>`**：`app.js` / `app.css` / `vendor/*` / `../shared/ink.js` 的版本号由内容 hash 算出，内容一变 URL 就变。
+- **缓存策略**（`deploy/nginx-mind-cache.conf`，由 `deploy.sh` 自动插进站点 `server{}`，幂等 + `nginx -t` 回滚）：
+  - `index.html`、`share.html` → `no-cache, must-revalidate`，发版立刻可见；
+  - `app.(js|css)`、`notes/vendor/*`、`shared/ink.js` → `max-age=31536000, immutable`。
+- **KaTeX 按需加载**：不再在首屏引入 `katex.min.js`（270KB）+ `katex.min.css` + 20 个字体文件。打开笔记时先扫这棵树有没有 `$ `：有公式才注入库并按需重绘；树里没有公式就完全不下载。编辑时临时用到公式也会自动补装并重绘一次。
 
 ---
 
