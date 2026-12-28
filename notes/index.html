@@ -13,8 +13,8 @@ html.dark{--bg:#16171a;--card:#202127;--text:#e5e7eb;--text2:#9ca3af;--bd:#33353
 body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);height:100vh;height:100dvh;overflow:hidden}
 .app{display:flex;height:100vh;height:100dvh}
 .sidebar{width:260px;background:var(--card);border-right:1px solid var(--bd);display:flex;flex-direction:column;transition:margin-left .2s}
-/* 触控/窄屏：侧栏瞬间开合，不做 200ms 宽度动画 —— 否则视图栏、连线、工具栏都会追着动画逐帧重排（平板首刷的卡顿源） */
-@media (pointer:coarse),(max-width:1180px){ .sidebar{transition:none} }
+/* 侧栏开合保持平滑过渡；首屏那一次用 .no-anim 瞬间到位，避免建图和动画抢帧 */
+
 .sidebar.hide{margin-left:-260px}
 /* 首屏把侧栏一次性摆好再建图：不要一边播放 200ms 展开动画一边渲染整棵导图（平板首刷掉帧的主因） */
 .sidebar.no-anim{transition:none}
@@ -1330,12 +1330,13 @@ html.dark .s-badge.run{color:#fbbf24}
 .hide-in-bar{display:none !important;}
 /* 库自带的布局浮动条（左/右/双向三个图标）与顶栏的「右向 ▾」重复，直接不显示 */
 .mind-elixir-toolbar.lt{display:none !important;}
-.view-rail{position:fixed;z-index:133;left:8px;top:66px;display:flex;flex-direction:column;gap:4px;padding:6px;
+.view-rail{position:fixed;z-index:96;left:8px;top:66px;display:flex;flex-direction:column;gap:4px;padding:6px;
   width:52px;box-sizing:border-box;background:var(--card);border:1px solid var(--bd);
   border-radius:12px;box-shadow:0 6px 18px rgba(15,23,42,.12);
-  transition:width .16s ease,padding .16s ease;}
+  transition:width .16s ease,padding .16s ease,left .2s ease;}
 .view-rail.collapsed{width:32px;padding:4px 3px;}
 body.side-open .view-rail{left:268px;}
+.view-rail.no-anim{transition:none;}
 .view-rail.collapsed .vr-seg,.view-rail.collapsed .vr-btn,.view-rail.collapsed .vr-hr{display:none;}
 .vr-toggle{border:0;background:none;color:var(--text2);font-size:13px;line-height:1;padding:3px 0;cursor:pointer;width:100%;}
 .vr-seg{display:flex;flex-direction:column;gap:3px;}
@@ -1347,7 +1348,7 @@ body.side-open .view-rail{left:268px;}
 @media (hover:hover){.vr-btn:hover{background:rgba(102,126,234,.14);border-color:var(--pri);color:var(--pri);}}
 .vr-btn.on{background:var(--pri);border-color:var(--pri);color:#fff;}
 .vr-hr{height:1px;background:var(--bd);margin:2px 0;}
-.node-fab{position:fixed;right:16px;bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:133;
+.node-fab{position:fixed;right:16px;bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:96;
   display:flex;flex-direction:column;align-items:flex-end;gap:8px;}
 .fab-panel{display:flex;flex-direction:column;gap:6px;padding:7px;background:var(--card);border:1px solid var(--bd);
   border-radius:12px;box-shadow:0 10px 24px rgba(15,23,42,.14);opacity:0;transform:translateY(10px) scale(.96);
@@ -10219,10 +10220,16 @@ function initPage(){
   if(window.innerWidth > 768){
     var _sb0 = $('sidebar');
     if(_sb0){
+      var _rail0 = document.getElementById('viewRail');
       _sb0.classList.add('no-anim');
+      if(_rail0) _rail0.classList.add('no-anim');
       _sb0.classList.remove('hide');
+      document.body.classList.add('side-open');
       void _sb0.offsetWidth;
-      setTimeout(function(){ try{ _sb0.classList.remove('no-anim'); }catch(e){} }, 420);
+      setTimeout(function(){
+        try{ _sb0.classList.remove('no-anim'); }catch(e){}
+        try{ if(_rail0) _rail0.classList.remove('no-anim'); }catch(e){}
+      }, 420);
     }
   }
   _keepSideOnce = true;
