@@ -37,9 +37,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
   }
 }
 .srs, .ink, #modalWeb.dock .wv-shell{box-shadow:-12px 0 36px rgba(15,23,42,.18)}
-/* 圆球与底部操作条同一节奏：选中节点时一起出现，退出选择后延迟 0.3s 再淡出（不是一显一隐） */
-.node-fab{opacity:0;pointer-events:none;transition:opacity .16s ease .3s}
-body.sel-ops .node-fab{opacity:1;pointer-events:auto;transition:opacity .16s ease 0s}
+/* 圆球常驻：不随选中/取消选择出现消失；点它 = 展开上拉选择 + 底部操作条同进同出 */
+.node-fab{opacity:1;pointer-events:auto;transition:opacity .16s ease}
 .side-h{padding:16px;font-weight:700;font-size:15px;border-bottom:1px solid var(--bd);display:flex;justify-content:space-between;align-items:center}
 .side-h small{font-weight:400;color:var(--text2);font-size:11px}
 .side-list{flex:1;overflow-y:auto;padding:8px}
@@ -942,7 +941,6 @@ html.dark .s-badge.run{color:#fbbf24}
     </div>
     <div class="row" style="margin-top:10px">
       <button id="bkBoxZip">导出云端副本（zip）</button>
-      <button id="bkBoxImg" title="按笔记里出现的 mmimg 引用，逐张从云端把图片拉回本机">从云端补齐图片</button>
     </div>
     <p class="sync-tip">导出云端副本会从服务器拉你这个账号的全部笔记与笔迹，打包成 zip（含 manifest），适合长期归档；需要先登录。</p>
     <div class="row"><button id="bkBoxClose">关闭</button></div>
@@ -6093,7 +6091,9 @@ function refreshNodeOps(){
   var modalOpen = !!blockingModal();
   var els = mselEls();
   var single = !msel.on && els.length === 1 && els[0] && els[0].nodeObj;
-  if(!single || !curNote || modalOpen || present.on){ hideNodeOps(); return; }
+  /* 上拉面板收着的时候，底部条不单独出现：两条一起出、一起收 */
+  var fabOpen = false; try{ fabOpen = document.body.classList.contains('fab-open'); }catch(e){}
+  if(!single || !curNote || modalOpen || present.on || !fabOpen){ hideNodeOps(); return; }
   nodeOpsTarget = els[0];
   bar.classList.remove('hidden');
   document.body.classList.add('sel-ops');
@@ -7581,14 +7581,6 @@ async function bkImportFile(file){
   if(!dump || dump.app!==BK_APP) throw new Error('不是本应用的备份文件');
   var ls=dump.ls||{}, k;
   for(k in ls){ try{ localStorage.setItem(k, ls[k]); }catch(e){} }
-  /* 快照里如果没带图片库、但笔记里有 mmimg 引用，记个标记：刷新后自动从云端补图 */
-  try{
-    var idbDump = dump.idb || {};
-    var hasImgStore = !!(idbDump['mm-imgs'] && idbDump['mm-imgs'].stores && idbDump['mm-imgs'].stores.imgs);
-    var refsImgs = JSON.stringify(idbDump['mm-notes-db'] || '') .indexOf('mmimg://') >= 0;
-    if(refsImgs && !hasImgStore) localStorage.setItem('mm_need_img_pull', '1');
-    else localStorage.removeItem('mm_need_img_pull');
-  }catch(e){}
   return await bkRestoreIDB(dump.idb);
 }
 
@@ -7605,8 +7597,6 @@ function bindBackupUI(){
     $('modalBackup').classList.remove('show');
     try{ doCloudExport(); }catch(e){ setStatus('导出失败：' + ((e && e.message) || e), true); }
   };
-  var bimg = $('bkBoxImg');
-  if(bimg && !bimg._bk){ bimg._bk = 1; bimg.onclick = function(){ imgPullAll(); }; }
   var cl = $('bkBoxClose');
   if(cl) cl.onclick = function(){ $('modalBackup').classList.remove('show'); };
   var mb = $('modalBackup');
@@ -7619,8 +7609,7 @@ function bindBackupUI(){
       if(!confirm('导入会覆盖本机当前的笔记 / 图片 / 笔迹（' + f.name + '），继续？')){ fi.value = ''; return; }
       setStatus('正在恢复，别关页面…', false);
       bkImportFile(f).then(function(n2){
-        var needImg = false; try{ needImg = localStorage.getItem('mm_need_img_pull') === '1'; }catch(e){}
-        setStatus('恢复完成：写入 ' + n2 + ' 条记录' + (needImg ? '（快照里没有图片库，刷新后会从云端补）' : '') + '，正在刷新…', true);
+        setStatus('恢复完成：写入 ' + n2 + ' 条记录，正在刷新…', true);
         setTimeout(function(){ location.reload(); }, 900);
       }).catch(function(e){ setStatus('恢复失败：' + ((e && e.message) || e), true); });
       fi.value = '';
@@ -7647,13 +7636,6 @@ function bindMoreMenu(){
     bt.addEventListener('click', function(){ setThemeMode(isDark() ? 'light' : 'dark'); });
   }
   syncThemeBtn();
-  /* 从上一次「没带图片库的快照恢复」过来时，启动后自动去云端补一次图片 */
-  try{
-    if(localStorage.getItem('mm_need_img_pull') === '1'){
-      localStorage.removeItem('mm_need_img_pull');
-      setTimeout(function(){ try{ imgPullAll(true); }catch(e){} }, 1500);
-    }
-  }catch(e){}
   /* 移动端插图入口（PC 也能用，只是 PC 更方便直接拖/粘） */
   var bi = $('btnInsertImg');
   if(bi) bi.addEventListener('click', function(){ openImgPick('node'); });
@@ -8901,63 +8883,6 @@ function appConfirm(msg, onOk, okText, title){
   $('askNo').onclick = function(){ close(false); };
   m.onclick = function(e){ if(e.target === m) close(false); };
 }
-/* ===== 图片补齐：按笔记里出现的 mmimg:// 引用逐张去云端取 =====
-   JSON 快照/换设备/账号迁移后，节点只留引用、字节可能不在本机：
-   这里按 id 一张一张拉，拉到就写回图片库并刷新画布上的占位条。 */
-function noteImgIds(data, out, seen){
-  (function walk(n){
-    if(!n) return;
-    var t = String(n.topic || '');
-    if(t.indexOf(IMG_PREFIX) >= 0){
-      var re = /mmimg:\/\/([A-Za-z0-9_-]+)/g, m;
-      while((m = re.exec(t))){ var id = m[1]; if(id && !seen[id]){ seen[id] = 1; out.push(id); } }
-    }
-    (n.children || []).forEach(walk);
-  })(data);
-}
-function fetchImgPromise(id){
-  return new Promise(function(res){
-    imgStoreGet(id, function(blob){
-      if(blob){ try{ _imgUrlCache[id] = URL.createObjectURL(blob); }catch(e){} return res(true); }
-      apiFetch(SYNC_URL.replace('/notes/sync','/notes/img/') + encodeURIComponent(id))
-        .then(function(r){ return r.ok ? r.json() : null; })
-        .then(function(j){
-          if(!j || !j.base64) return res(false);
-          var b = base64ToBlob(j.base64);
-          if(!b) return res(false);
-          imgStorePut(id, b, function(){
-            try{ _imgUrlCache[id] = URL.createObjectURL(b); }catch(e){}
-            try{ delete _imgMiss[id]; delete _imgCloudTry[id]; }catch(e){}
-            res(true);
-          });
-        })
-        .catch(function(){ res(false); });
-    });
-  });
-}
-function imgPullAll(silent){
-  setStatus('正在按笔记重新拉取图片…', false);
-  noteStoreGetAll(function(map){
-    var ids = [], seen = {};
-    for(var k in map){ try{ noteImgIds((map[k] && map[k].nodeData) || map[k], ids, seen); }catch(e){} }
-    var todo = ids.filter(function(id){ return !_imgUrlCache[id]; });
-    if(!todo.length){ setStatus('本机图片都齐了，没有需要补的', true); return; }
-    var i = 0, ok = 0, fail = 0;
-    (function next(){
-      if(i >= todo.length){
-        scheduleHydrate();
-        setStatus('补齐完成：拿到 ' + ok + ' 张' + (fail ? ('，云端也没有 ' + fail + ' 张') : ''), true);
-        return;
-      }
-      var id = todo[i++];
-      fetchImgPromise(id).then(function(got){
-        if(got) ok++; else fail++;
-        if(!silent && (i % 3 === 0 || i === todo.length)) setStatus('补齐图片 ' + i + '/' + todo.length, false);
-        next();
-      });
-    })();
-  });
-}
 function shareDayLeft(dayStr){
   if(!dayStr) return null;
   var p = String(dayStr).split('-');
@@ -9332,7 +9257,14 @@ function bindAuthUI(){
   var b = $('btnAuth');
   if(b && !b._authBound){
     b._authBound = 1;
-    b.onclick = function(){ authMe().then(function(){ authPaint(); openAuthDialog(); }); };
+    /* 先弹面板，不等网络：平板弱网时 authMe() 要等好几秒，以前点一下没反应就是这个原因 */
+    b.onclick = function(){
+      openAuthDialog();
+      authMe().then(function(){
+        authPaint();
+        if(document.getElementById('authDlg')) openAuthDialog();  /* 拿到结果后按登录态重画一次 */
+      });
+    };
   }
   authMe().then(authPaint);
 }
@@ -10612,8 +10544,18 @@ function initUiShell(){
   var fab = document.getElementById('nodeFab');
   var fabActs = { tag:'btnTag', mark:'btnMark', err:'btnErr', nextTag:'btnNextTag' };
   var fabTimer = null, fabHover = false;
-  function openFab(){ fab.classList.add('open'); }
-  function closeFab(){ if(fabTimer) clearTimeout(fabTimer); fab.classList.remove('open'); }
+  /* 上拉选择（fab-panel）与底部操作条同步：展开时一起出，收起时一起收 */
+  function openFab(){
+    fab.classList.add('open');
+    try{ document.body.classList.add('fab-open'); }catch(e){}
+    try{ if(typeof refreshNodeOps === 'function') refreshNodeOps(); }catch(e){}
+  }
+  function closeFab(){
+    if(fabTimer) clearTimeout(fabTimer);
+    fab.classList.remove('open');
+    try{ document.body.classList.remove('fab-open'); }catch(e){}
+    try{ if(typeof hideNodeOps === 'function') hideNodeOps(); }catch(e){}
+  }
   function scheduleClose(ms){
     if(fabTimer) clearTimeout(fabTimer);
     if(fabHover) return;                 /* 鼠标/手指还在球上或面板上，先别收 */
@@ -10643,10 +10585,7 @@ function initUiShell(){
     if(a2 === 'tag'){ closeFab(); return; }   /* 标记面板已经弹出来，球先收 */
     scheduleClose(1500);
   });
-  mapEl.addEventListener('pointerdown', function(ev){
-    var n = ev.target && ev.target.closest ? ev.target.closest('[data-nodeid]') : null;
-    if(n) wake();
-  }, true);
+  /* 点节点只更新选中态，不自动弹上拉面板（以前就是这里误触发）；入口统一走右下常驻圆球 */
   mapEl.addEventListener('wheel', function(){ if(fab.classList.contains('open')) scheduleClose(3000); }, { passive: true });
 }
 })();
