@@ -55,6 +55,17 @@ export const env = {
   cookieSecure: bool(process.env.COOKIE_SECURE, false),
   sessionDays: Number(process.env.SESSION_DAYS || 30),
   /** 同源部署留空；跨域部署（如 api.blog.lonemonk.xyz）填完整来源，逗号分隔 */
+  /** 图片对象存储（Cloudflare R2）：ENDPOINT/BUCKET/AK/SK 四项配齐才启用，缺项继续落本地磁盘 */
+  r2: {
+    enabled: !!(
+      process.env.R2_ENDPOINT &&
+      process.env.R2_BUCKET &&
+      process.env.R2_ACCESS_KEY_ID &&
+      process.env.R2_SECRET_ACCESS_KEY
+    ),
+    bucket: process.env.R2_BUCKET || '',
+    publicBase: process.env.R2_PUBLIC_BASE || '',
+  },
   corsOrigins: (process.env.CORS_ORIGINS || '')
     .split(',')
     .map((s) => s.trim())

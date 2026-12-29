@@ -12,7 +12,9 @@
     "start": "node src/index.js",
     "db:start": "node scripts/start-db.mjs",
     "db:init": "node scripts/init-db.mjs",
-    "db:seed": "node scripts/seed.mjs"
+    "db:seed": "node scripts/seed.mjs",
+    "r2:test": "node scripts/r2-selftest.mjs",
+    "r2:migrate": "node scripts/r2-migrate.mjs"
   },
   "dependencies": {
     "fastify": "^5.2.1",

@@ -16,6 +16,7 @@ import crypto from 'node:crypto';
 import { q, tx } from './db.js';
 import { env } from './env.js';
 import { getSessionUser } from './auth.js';
+import { r2Enabled, r2DirectEnabled, r2Key, r2Put, r2Head, r2GetBuf, r2PublicUrl as r2PublicUrlFor } from './r2.js';
 
 const KEY_RE = /^[A-Za-z0-9._:~-]{1,64}$/;
 const SHA_RE = /^[a-f0-9]{64}$/;
@@ -75,6 +76,17 @@ function decodeImage(body) {
 async function saveImageFile(ownerId, buf, mime) {
   const sha = sha256Buf(buf);
   const ext = MIME_EXT[mime] || 'png';
+  if (r2Enabled()) {
+    const key = r2Key(ownerId, sha, ext);
+    try {
+      const rs = await r2Put(key, buf, { mime });
+      if (rs.ok) return { sha, ext, file: null, key, r2: true };
+      console.warn('[r2] put failed', rs.status, key, rs.message || '');
+    } catch (e) {
+      console.warn('[r2] put error', e && e.message);
+    }
+    /* 落到下面：写本地磁盘兜底 */
+  }
   const file = imgFilePath(ownerId, sha, ext);
   try {
     const st = await fsp.stat(file);
@@ -146,6 +158,15 @@ export function registerObjectRoutes(app, { fail, requireUser }) {
     if (!rows.length) return fail(reply, 404, 'not_found', '图片不存在');
     const ownerId = rows[0].owner_id === undefined ? user.id : rows[0].owner_id;
     const ext = MIME_EXT[rows[0].mime] || 'png';
+    const key = r2Key(ownerId, sha, ext);
+    if (r2Enabled() && (await r2Head(key))) {
+      const cache = user ? 'private, max-age=31536000, immutable' : 'public, max-age=3600';
+      reply.header('Cache-Control', cache);
+      if (r2DirectEnabled()) return reply.redirect(r2PublicUrlFor(key));
+      const buf = await r2GetBuf(key);
+      if (!buf) return fail(reply, 404, 'file_missing', '图片记录存在但对象丢失');
+      return reply.type(rows[0].mime).send(buf);
+    }
     const file = imgFilePath(ownerId, sha, ext);
     if (!fs.existsSync(file)) return fail(reply, 404, 'file_missing', '图片记录存在但文件丢失');
     reply.header('Cache-Control', user ? 'private, max-age=31536000, immutable' : 'public, max-age=3600');
@@ -549,9 +570,16 @@ export function registerObjectRoutes(app, { fail, requireUser }) {
       if (!rows.length) { errors.push({ id, error: 'not_found' }); continue; }
       const sha = rows[0].sha256;
       const mime = rows[0].mime;
-      const file = imgFilePath(user.id, sha, MIME_EXT[mime] || 'png');
-      if (!fs.existsSync(file)) { errors.push({ id, error: 'file_missing' }); continue; }
-      const buf = await fsp.readFile(file);
+      const ext = MIME_EXT[mime] || 'png';
+      const key = r2Key(user.id, sha, ext);
+      let buf = null;
+      if (r2Enabled() && (await r2Head(key))) {
+        buf = await r2GetBuf(key);
+      } else {
+        const file = imgFilePath(user.id, sha, ext);
+        if (fs.existsSync(file)) buf = await fsp.readFile(file);
+      }
+      if (!buf) { errors.push({ id, error: 'file_missing' }); continue; }
       items.push({ id, mime, bytes: buf.length, base64: buf.toString('base64') });
     }
     return { ok: true, accepted: items.length, failed: errors.length, items, errors };
@@ -566,10 +594,24 @@ export function registerObjectRoutes(app, { fail, requireUser }) {
     const rows = await q('SELECT sha256, mime FROM images WHERE owner_id = ? AND alias = ? LIMIT 1', [user.id, id]);
     if (!rows.length) return fail(reply, 404, 'not_found', '图片不存在');
     const ext = MIME_EXT[rows[0].mime] || 'png';
+    const key = r2Key(user.id, rows[0].sha256, ext);
+    const wantRaw = String(req.query.raw || '') === '1';
+    if (r2Enabled() && (await r2Head(key))) {
+      if (!wantRaw) {
+        const buf = await r2GetBuf(key);
+        if (!buf) return fail(reply, 404, 'file_missing', '图片记录存在但对象丢失');
+        return { ok: true, id, mime: rows[0].mime, base64: buf.toString('base64') };
+      }
+      reply.header('Cache-Control', 'public, max-age=31536000, immutable');
+      if (r2DirectEnabled()) return reply.redirect(r2PublicUrlFor(key));
+      const buf = await r2GetBuf(key);
+      if (!buf) return fail(reply, 404, 'file_missing', '图片记录存在但对象丢失');
+      return reply.type(rows[0].mime).send(buf);
+    }
     const file = imgFilePath(user.id, rows[0].sha256, ext);
     if (!fs.existsSync(file)) return fail(reply, 404, 'file_missing', '图片记录存在但文件丢失');
     // 旧前端按 JSON 取图（{base64}）；新代码可用 ?raw=1 直接拿二进制
-    if (String(req.query.raw || '') !== '1') {
+    if (!wantRaw) {
       const buf = await fsp.readFile(file);
       return { ok: true, id, mime: rows[0].mime, base64: buf.toString('base64') };
     }

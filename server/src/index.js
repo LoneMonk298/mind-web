@@ -354,6 +354,9 @@ app.listen({ port: env.port, host: env.host })
     } catch (err) {
       app.log.error(`复习进度表 srs_state 建表失败：${err.message}（可手动执行 server/sql/srs.sql）`);
     }
+    app.log.info(
+      `图片存储：${env.r2.enabled ? 'R2 ' + env.r2.bucket + (env.r2.publicBase ? '（公共域名 ' + env.r2.publicBase + '）' : '（无公共域名，走 302 到签名/服务端）') : '本地磁盘 ' + env.dataDir}`,
+    );
     app.log.info(`lonemonk-api ready  http://${env.host}:${env.port}/api/health  (repo: ${REPO_ROOT})`);
   })
   .catch((err) => {
