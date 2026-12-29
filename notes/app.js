@@ -58,7 +58,8 @@ function applyScope(){
   try{ if(_idbDB) _idbDB.close(); }catch(e){}
   try{ if(_imgDB) _imgDB.close(); }catch(e){}
   try{ if(_inkDB) _inkDB.close(); }catch(e){}
-  _idbDB = null; _imgDB = null; _inkDB = null;
+  try{ if(_baseDB) _baseDB.close(); }catch(e){}
+  _idbDB = null; _imgDB = null; _inkDB = null; _baseDB = null;
   try{ localStorage.setItem('mm_scope', SCOPE); }catch(e){}
   scheduleAnonImgMerge();
 }
@@ -738,12 +739,10 @@ var _imgCloudTry = {};
 function fetchImgFromCloud(id){
   if(!id || _imgCloudTry[id] || !navigator.onLine) return;
   _imgCloudTry[id] = 1;
-  apiFetch(SYNC_URL.replace('/notes/sync','/notes/img/')+encodeURIComponent(id))
-    .then(function(r){ return r.ok ? r.json() : null; })
-    .then(function(j){
-      if(!j || !j.base64){ _imgMiss[id] = 1; scheduleHydrate(); return; }
-      var blob = base64ToBlob(j.base64);
-      if(!blob) return;
+  apiFetch(SYNC_URL.replace('/notes/sync','/notes/img/')+encodeURIComponent(id)+'?raw=1')
+    .then(function(r){ return r.ok ? r.blob() : null; })
+    .then(function(blob){
+      if(!blob){ _imgMiss[id] = 1; scheduleHydrate(); return; }
       imgStorePut(id, blob, function(){
         try{ _imgUrlCache[id] = URL.createObjectURL(blob); }catch(e){ return; }
         scheduleHydrate();
@@ -8114,7 +8113,7 @@ async function syncUploadMissingImages(){
   var total = pending.length;
   var ok = 0, fail = 0, round = 0;
 
-  while(pending.length && round < 3){
+  while(pending.length && round < 8){
     if(_syncCancel) break;
     round++;
 
@@ -8203,7 +8202,7 @@ async function syncImagesOnly(){
 }
 
 /* 把云端有、本机没有的图批量拉下来（和上传对称：30 张一批） */
-var IMG_FETCH_CHUNK = 30;
+var IMG_FETCH_CHUNK = 10;
 async function syncDownloadMissingImages(){
   var refs = await allImgRefsAsync();
   if(!refs.length) return { total:0, ok:0, fail:0, cached:0 };
@@ -8213,7 +8212,7 @@ async function syncDownloadMissingImages(){
   if(!missing.length) return { total:0, ok:0, fail:0, cached:cached };
 
   var total = missing.length, ok = 0, fail = 0, pending = missing, round = 0, i;
-  while(pending.length && round < 3){
+  while(pending.length && round < 8){
     if(_syncCancel) break;
     round++;
     var chunk = pending.slice(0, IMG_FETCH_CHUNK);
@@ -8238,7 +8237,8 @@ async function syncDownloadMissingImages(){
         fail += pending.length;
         return { total:total, ok:ok, fail:fail, cached:cached };
       }
-    }catch(e){}
+    }catch(e){ try{ setSyncState('syncing', '补拉图片网络异常(' + (e && e.message || '未知') + ')，重试…'); }catch(_e){}
+    }
 
     var next = [];
     for(i=0;i<pending.length;i++){
@@ -8250,6 +8250,8 @@ async function syncDownloadMissingImages(){
     try{ setSyncState('syncing', '补拉图片 ' + ok + '/' + total + '（没取到 ' + pending.length + ' 张）'); }catch(e){}
   }
   fail += pending.length;
+  if(fail){ try{ setSyncState('err', '补拉完成：成功 ' + ok + ' 张，' + fail + ' 张网络持续超时（再点一次可续传）'); }catch(e){}
+  }
   try{ scheduleHydrate(); }catch(e){}
   return { total:total, ok:ok, fail:fail, cached:cached };
 }
@@ -8273,6 +8275,155 @@ async function syncPullImagesOnly(){
   }finally{
     _syncRunning = false;
   }
+}
+
+/* ===== 节点级三路合并（base / local / server） =====
+   两台设备同时改同一篇时不再整篇二选一：按节点 id 逐字段合并。
+   同一节点两边改了同一字段 → 保留本地，并把云端版挂成兄弟节点「（云端版）」。
+   base = 上次与云端一致时的正文，存独立库 mm-base<scope>（不动 NOTES_DB 版本）。 */
+var _baseDB = null;
+function _baseDbName(){ return 'mm-base' + (SCOPE === 'anon' ? '' : '@' + SCOPE); }
+function baseOpen(cb){
+  if(!window.indexedDB){ cb(null); return; }
+  if(_baseDB){ cb(_baseDB); return; }
+  try{
+    var req = indexedDB.open(_baseDbName(), 1);
+    req.onupgradeneeded = function(e){
+      var db = e.target.result;
+      if(!db.objectStoreNames.contains('bases')) db.createObjectStore('bases', { keyPath:'id' });
+    };
+    req.onsuccess = function(e){ _baseDB = e.target.result; cb(_baseDB); };
+    req.onerror = function(){ cb(null); };
+  }catch(e){ cb(null); }
+}
+function basePut(id, nodeData, cb){
+  baseOpen(function(db){
+    if(!db){ if(cb) cb(false); return; }
+    try{
+      var tx = db.transaction('bases','readwrite');
+      tx.objectStore('bases').put({ id:id, nodeData:nodeData, t:Date.now() });
+      tx.oncomplete = function(){ if(cb) cb(true); };
+      tx.onerror = function(){ if(cb) cb(false); };
+    }catch(e){ if(cb) cb(false); }
+  });
+}
+function baseGetAsync(id){
+  return new Promise(function(res){
+    baseOpen(function(db){
+      if(!db){ res(null); return; }
+      try{
+        var r = db.transaction('bases','readonly').objectStore('bases').get(id);
+        r.onsuccess = function(){ res(r.result && r.result.nodeData ? r.result.nodeData : null); };
+        r.onerror = function(){ res(null); };
+      }catch(e){ res(null); }
+    });
+  });
+}
+/* 稳定序列化：键顺序无关，用来判断"哪一边动过这个字段" */
+function _ss(v){
+  if(v === null || typeof v !== 'object') return JSON.stringify(v);
+  if(Object.prototype.toString.call(v) === '[object Array]') return '[' + v.map(_ss).join(',') + ']';
+  var ks = Object.keys(v).sort();
+  return '{' + ks.map(function(k){ return JSON.stringify(k) + ':' + _ss(v[k]); }).join(',') + '}';
+}
+function _nidOf(n){ return n && n.id ? String(n.id) : ''; }
+function _deepClone(o){ try{ return JSON.parse(JSON.stringify(o)); }catch(e){ return o; } }
+function _cfNewId(){ return 'cf' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
+function _cfClone(node){
+  var c = {};
+  for(var k in node){ if(node.hasOwnProperty(k) && k !== 'children') c[k] = node[k]; }
+  c.id = _cfNewId();
+  c.children = (node.children || []).map(_cfClone);
+  return c;
+}
+
+function merge3(baseRoot, localRoot, serverRoot){
+  if(!localRoot || !serverRoot) return null;
+  var conflicts = [];
+
+  function mergeFields(b, l, s, id){
+    var out = {}, keys = {};
+    [b,l,s].forEach(function(o){ if(o) Object.keys(o).forEach(function(k){ if(k !== 'children') keys[k] = 1; }); });
+    Object.keys(keys).forEach(function(k){
+      var bv = b ? b[k] : undefined, lv = l ? l[k] : undefined, sv = s ? s[k] : undefined;
+      var bs = _ss(bv), ls = _ss(lv), ss = _ss(sv), pick;
+      if(ls === bs) pick = sv;            /* 本地没动 → 用云端 */
+      else if(ss === bs) pick = lv;       /* 云端没动 → 用本地 */
+      else if(ls === ss) pick = lv;       /* 两边改成一样 */
+      else { pick = lv; conflicts.push({ id:id, field:k }); }
+      if(pick !== undefined) out[k] = pick;
+    });
+    return out;
+  }
+
+  function mergeKids(b, l, s){
+    var lb = (b && b.children) || [], ll = (l && l.children) || [], lsv = (s && s.children) || [];
+    function idx(arr, id){ for(var i=0;i<arr.length;i++){ if(_nidOf(arr[i]) === id) return i; } return -1; }
+    var order = [], id;
+    ll.forEach(function(n){ id = _nidOf(n); if(id && order.indexOf(id) < 0) order.push(id); });
+    lsv.forEach(function(n){ id = _nidOf(n); if(id && order.indexOf(id) < 0) order.push(id); });
+
+    var out = [];
+    order.forEach(function(id){
+      var bN = lb[idx(lb,id)] || null, lN = ll[idx(ll,id)] || null, sN = lsv[idx(lsv,id)] || null;
+      if(!lN && !sN) return;                              /* 两边都删了 */
+      if(!lN){                                            /* 本地删、云端还在 */
+        if(!bN){ out.push(_deepClone(sN)); return; }      /* 云端新增、本地从未有 → 直接收 */
+        if(_ss(bN) === _ss(sN)) return;                   /* 云端没动 → 承认删除 */
+        conflicts.push({ id:id, kind:'del_edit' });
+        var keepS = _cfClone(sN);                         /* 云端有改动 → 保留，改名避免再次撞 id */
+        keepS.topic = String(keepS.topic || '') + '（云端版）';
+        out.push(keepS);
+        return;
+      }
+      if(!sN){                                            /* 云端删、本地还在 */
+        if(bN && _ss(bN) !== _ss(lN)) conflicts.push({ id:id, kind:'del_edit' });
+        out.push(_deepClone(lN));
+        return;
+      }
+      out.push(mergeNode(bN, lN, sN, id));
+    });
+    return out;
+  }
+
+  function mergeNode(b, l, s, id){
+    var out = mergeFields(b, l, s, id);
+    out.id = id || (s && s.id) || (l && l.id) || _cfNewId();
+    out.children = mergeKids(b, l, s);
+    /* 同一节点两边改同一字段：本地为准，云端版挂成兄弟 */
+    var hard = false;
+    for(var i=0;i<conflicts.length;i++){ if(conflicts[i] && conflicts[i].id === id && conflicts[i].field){ hard = true; break; } }
+    if(hard && s){
+      var sib = _cfClone(s);
+      sib.topic = String(sib.topic || '') + '（云端版）';
+      out.children.push(sib);
+    }
+    return out;
+  }
+
+  var root = mergeNode(baseRoot, localRoot, serverRoot, _nidOf(serverRoot) || _nidOf(localRoot));
+  return { root: root, conflicts: conflicts };
+}
+
+/* 冲突时自动合并；没有基线或合并失败就返回 null，交回原来的"逐篇二选一" */
+async function tryAutoMerge(nid, serverData){
+  try{
+    if(!serverData || !serverData.nodeData) return null;
+    var base = await baseGetAsync(nid);
+    if(!base) return null;
+    var rec = await new Promise(function(res){ noteStoreGet(nid, function(o){ res(o || null); }); });
+    var local = rec && rec.nodeData ? rec.nodeData : null;
+    if(!local) return null;
+    stripHtml(local);
+    stripHtml(serverData.nodeData);
+    var m = merge3(base, local, serverData.nodeData);
+    if(!m || !m.root) return null;
+    var putObj = {};
+    for(var rk in rec){ if(rec.hasOwnProperty(rk)) putObj[rk] = rec[rk]; }
+    putObj.nodeData = m.root;
+    await new Promise(function(res){ noteStorePut(nid, putObj, function(){ res(); }); });
+    return { root: m.root, conflicts: m.conflicts || [] };
+  }catch(e){ return null; }
 }
 
 /* 本地笔记 ID + 修改时间 */
@@ -8359,6 +8510,7 @@ async function syncPushAll(silent, selective){
 
   /* ===== 第二步：逐篇上传笔记（纯文字结构，小请求） ===== */
   var ok = 0, fail = 0, done = 0, failList = [];
+  var autoMerged = 0, autoMergeCf = 0, autoMergeIds = [];
   for(var i=0;i<ids.length;i++){
     if(_syncCancel) break;
     var nid = ids[i];
@@ -8371,17 +8523,28 @@ async function syncPushAll(silent, selective){
       try{
         var resp = await apiFetch(SYNC_URL,{ method:'POST', headers:{'Content-Type':'application/json'}, body:body });
         if(resp.status === 409){
-          /* 云端这篇已被别的设备改过：不覆盖，把云端版本留下来，用户在同步面板里逐篇选 */
-          try{
-            var cj = await resp.json();
-            _syncConflicts.push({ id:nid, name:noteNameById(nid), serverData:(cj && cj.data) || null, serverRev:(cj && cj.rev) });
-          }catch(e){ _syncConflicts.push({ id:nid, name:noteNameById(nid), serverData:null, serverRev:0 }); }
+          /* 云端这篇已被别的设备改过。先按 base/local/server 三路合并节点，
+             合得上就带云端 rev 立刻重推；合不上才回落到逐篇二选一。 */
+          var cj = null, sData = null, sRev = 0;
+          try{ cj = await resp.json(); sData = (cj && cj.data) || null; sRev = (cj && cj.rev); }catch(e){}
+          var mg = await tryAutoMerge(nid, sData);
+          if(mg){
+            d.nodeData = mg.root;
+            if(typeof d.updated === 'number') d.updated = Date.now();
+            body = JSON.stringify({ id:nid, data:d, imgs:{}, baseRev: sRev });
+            autoMerged++;
+            autoMergeCf += mg.conflicts.length;
+            autoMergeIds.push(nid);
+            continue;   /* 用合并后的正文再推一次 */
+          }
+          _syncConflicts.push({ id:nid, name:noteNameById(nid), serverData:sData, serverRev:sRev });
           conflictList.push(nid);
           break;
         }
         if(resp.ok){
           success = true;
           try{ var rj = await resp.json(); if(rj && rj.rev !== undefined) writeRev(nid, rj.rev); }catch(e){}
+          basePut(nid, d.nodeData);
           break;
         }
         throw new Error('HTTP '+resp.status);
@@ -8443,6 +8606,8 @@ async function syncPushAll(silent, selective){
     syncProgressHide();
     if(totalFail === 0){
       var msg = '推送成功！'+ok+' 篇笔记、'+imgOk+' 张图片已同步';
+      if(autoMerged) msg += '；其中 '+autoMerged+' 篇自动合并了别的设备的改动'
+        + (autoMergeCf ? ('（'+autoMergeCf+' 处节点两边都改过，云端版已挂成「（云端版）」节点）') : '');
       if(inkOk) msg += '、'+inkOk+' 份笔迹';
       if(inkFail) msg += '（笔迹失败 '+inkFail+' 份，可重推）';
       if(removed > 0) msg += '；云端已删除 '+removed+' 篇本地已不存在的笔记';
@@ -8456,6 +8621,11 @@ async function syncPushAll(silent, selective){
     var cmsg = conflictList.length + ' 篇云端已被其它设备改过，已保留云端版本；请先「拉取」再改';
     if(!silent) updateSyncStatus('info', cmsg);
     else if(window._syncToast) _syncToast(cmsg);
+  }
+  /* 当前打开的这篇被自动合并了 → 重载画布，直接看到合并结果 */
+  if(!silent && autoMergeIds.length && curNote && autoMergeIds.indexOf(curNote.id) >= 0){
+    var keepM = (notes.filter(function(x){ return x.id === curNote.id; })[0]) || curNote;
+    try{ loadNote(keepM); }catch(e){}
   }
   /* 用 ISO 存时间：new Date(locale 字符串) 在部分浏览器解析失败会让「只推改过的」永远推 0 篇 */
   var now = new Date().toISOString();
@@ -8526,6 +8696,7 @@ async function syncPull(){
     var cid = ids[pi], cn = payload[cid] || {}, croot = cn.nodeData;
     if(!croot){ stat.bad++; continue; }
     stripHtml(croot);
+    basePut(cid, croot);   /* 云端这份就是"双方的共同基线" */
     var localData = localMap[cid] && localMap[cid].nodeData;
     if(localData) stripHtml(localData);   /* 与云端同样去掉内联 HTML 再比，避免每次都被判成「改过」 */
     var prev = oldById[cid] || null;
@@ -8658,7 +8829,7 @@ async function syncPullFull(){
     await Promise.all(pullIds.map(function(f){
       return new Promise(function(res){
         var d = result.payload[f];
-        if(d && d.nodeData) applyInlineHtml(d);
+        if(d && d.nodeData){ applyInlineHtml(d); basePut(f, d.nodeData); }
         noteStorePut(f, d, function(){ n++; nDone++; syncProgressSet(nDone, pullIds.length, '（载入 '+nDone+'/'+pullIds.length+'）'); res(); });
       });
     }));
